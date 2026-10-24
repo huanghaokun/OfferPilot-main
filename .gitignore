@@ -1,0 +1,17 @@
+node_modules/
+dist/
+data/
+uploads/
+.env
+runtime/
+.packs/
+.pack.conf
+*.bundle
+web/.next/
+web/node_modules/
+web/tsconfig.tsbuildinfo
+assets/*.wav
+.runlogs/
+
+# local-dev skill (contains credentials, not for git)
+.claude/skills/local-dev/

@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "sources": [
+    {
+      "id": "example-interview-source",
+      "name": "示例面试题来源（请替换）",
+      "url": "https://example.com/interview-questions",
+      "category": "engineering",
+      "tags": ["示例"],
+      "enabled": false,
+      "maxQuestions": 30
+    }
+  ]
+}
