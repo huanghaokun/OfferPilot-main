@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { MessageSquare, FileText, GitCompare, BarChart3, Settings, Mic, ChevronDown, Circle, Pencil } from 'lucide-react';
+import { MessageSquare, FileText, GitCompare, BarChart3, Settings, Mic, ChevronDown, Circle, Pencil, BookOpen } from 'lucide-react';
 
-export type ViewType = 'chat' | 'interview' | 'resume' | 'match' | 'dashboard';
+export type ViewType = 'chat' | 'interview' | 'assessment' | 'resume' | 'match' | 'dashboard';
 
 interface Props {
   activeView: ViewType;
@@ -18,6 +18,7 @@ const NAV_ITEMS: { id: ViewType; label: string; icon: typeof MessageSquare; desc
   { id: 'resume', label: '简历诊断', icon: FileText, desc: '上传 PDF 一键分析' },
   { id: 'match', label: 'JD 匹配', icon: GitCompare, desc: '简历-岗位对齐' },
   { id: 'interview', label: '模拟面试', icon: Mic, desc: '逐题实时反馈' },
+  { id: 'assessment', label: '知识考察', icon: BookOpen, desc: '每日学习与测验' },
   { id: 'dashboard', label: '能力雷达', icon: BarChart3, desc: '7 维度评估' },
 ];
 
@@ -30,25 +31,17 @@ interface ModelItem {
 
 interface ModelsConfig {
   text: ModelItem[];
-  tts: ModelItem[];
-  multimodal: ModelItem[];
 }
 
 export function Sidebar({ activeView, onViewChange, model, onModelChange, onOpenConfig }: Props) {
   const [config, setConfig] = useState<ModelsConfig | null>(null);
   const [expandedGroup, setExpandedGroup] = useState<string | null>(null);
-  const [ttsModel, setTtsModel] = useState<string>('');
-  const [mmModel, setMmModel] = useState<string>('');
 
   const loadConfig = () => {
     fetch('/api/config').then((r) => r.json()).then((data: ModelsConfig) => {
       setConfig(data);
       const firstText = data.text.find((m) => m.available);
       if (firstText && !model) onModelChange(firstText.model || firstText.name);
-      const firstTts = data.tts.find((m) => m.available);
-      if (firstTts) setTtsModel(firstTts.model || firstTts.name);
-      const firstMm = data.multimodal.find((m) => m.available);
-      if (firstMm) setMmModel(firstMm.model || firstMm.name);
     }).catch(() => {});
   };
 
@@ -60,8 +53,6 @@ export function Sidebar({ activeView, onViewChange, model, onModelChange, onOpen
 
   const groups = [
     { key: 'text', label: '文本模型', items: config?.text ?? [], selected: model, onSelect: onModelChange },
-    { key: 'tts', label: 'TTS 语音', items: config?.tts ?? [], selected: ttsModel, onSelect: setTtsModel },
-    { key: 'multimodal', label: '语音识别', items: config?.multimodal ?? [], selected: mmModel, onSelect: setMmModel },
   ];
 
   return (

@@ -1094,6 +1094,8 @@ func writeInterviewError(response http.ResponseWriter, err error) {
 	switch domainError.Code {
 	case interview.CodeValidation:
 		status = http.StatusBadRequest
+	case interview.CodeAnswerTooLarge:
+		status = http.StatusRequestEntityTooLarge
 	case interview.CodeNotFound:
 		status = http.StatusNotFound
 	case interview.CodeConflict, interview.CodeInvalidState:

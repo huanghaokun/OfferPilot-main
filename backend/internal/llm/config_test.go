@@ -59,11 +59,36 @@ func TestConfigFromEnvSelectsDeepSeek(t *testing.T) {
 	if config.APIKeyEnvironmentName() != "DEEPSEEK_API_KEY" {
 		t.Fatalf("API key environment = %q", config.APIKeyEnvironmentName())
 	}
+	normalized, err := config.normalized()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normalized.resolvedResponseFormatMode() != ResponseFormatJSONObject {
+		t.Fatalf("response format = %q, want %q", normalized.resolvedResponseFormatMode(), ResponseFormatJSONObject)
+	}
 }
 
 func TestConfigRejectsUnknownProvider(t *testing.T) {
 	_, err := (Config{Provider: "unknown", APIKey: "test"}).normalized()
 	if err == nil {
 		t.Fatal("expected unsupported provider to fail validation")
+	}
+}
+
+func TestConfigValidatesStructuredOutputMode(t *testing.T) {
+	t.Parallel()
+
+	normalized, err := (Config{
+		Provider: ProviderDeepSeek, APIKey: "test", ResponseFormatMode: ResponseFormatJSONSchema,
+	}).normalized()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normalized.resolvedResponseFormatMode() != ResponseFormatJSONSchema {
+		t.Fatalf("explicit response format = %q", normalized.resolvedResponseFormatMode())
+	}
+
+	if _, err = (Config{APIKey: "test", ResponseFormatMode: "yaml"}).normalized(); err == nil {
+		t.Fatal("expected unsupported structured output mode to fail validation")
 	}
 }

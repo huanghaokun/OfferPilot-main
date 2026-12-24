@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Activity,
   AlertCircle,
@@ -15,14 +15,11 @@ import {
   FileText,
   Gauge,
   Loader2,
-  Mic,
   Play,
   RotateCcw,
   Send,
   ShieldCheck,
-  Square,
   Target,
-  Volume2,
   X,
 } from 'lucide-react';
 import { ExecutionTimeline } from '@/components/ExecutionTimeline';
@@ -45,8 +42,6 @@ import { InterviewRequestError, interviewClient } from '@/lib/interview-client';
 import {
   buildInterviewReviewHtml,
   downloadInterviewReview,
-  recordingToDataUrl,
-  type ReviewRecording,
 } from '@/lib/interview-review-export';
 import {
   clearInterviewEventSequence,
@@ -59,16 +54,6 @@ import {
   writeInterviewEventSequence,
 } from '@/lib/interview-recovery';
 import { failExecutionInRuns, mergeTraceIntoRuns } from '@/lib/execution-trace';
-import {
-  createBrowserQuestionSpeechController,
-  type QuestionSpeechController,
-  type QuestionSpeechPhase,
-} from '@/lib/question-speech';
-import {
-  VoiceAnswerRecordingCache,
-  VoiceTranscriptionError,
-  voiceTranscriptionErrorMessage,
-} from '@/lib/voice-answer-recording';
 import type {
   AnswerInterviewRequest,
   CandidateProfile,
@@ -88,12 +73,6 @@ import type {
 
 type Phase = 'setup' | 'questioning' | 'feedback' | 'report';
 type FailedOperation = InterviewAction | null;
-
-interface ReleaseRecordingOptions {
-  clearAnswerTimer?: boolean;
-  clearSamples?: boolean;
-  updateState?: boolean;
-}
 
 const DEFAULT_PROGRESS: InterviewProgress = { answered: 0, target: 7, current: 1, percent: 0 };
 const RECOVERY_POLL_ATTEMPTS = 300;
@@ -134,30 +113,16 @@ export function InterviewView() {
   const [busy, setBusy] = useState(false);
   const [busyLabel, setBusyLabel] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [speechPhase, setSpeechPhase] = useState<QuestionSpeechPhase>('idle');
-  const [isRecording, setIsRecording] = useState(false);
-  const [canRetryTranscription, setCanRetryTranscription] = useState(false);
   const [executionRuns, setExecutionRuns] = useState<InterviewExecutionRun[]>([]);
   const [failedOperation, setFailedOperation] = useState<FailedOperation>(null);
   const [exportingReview, setExportingReview] = useState(false);
 
   const answerStartedAt = useRef(0);
-  const audioContextRef = useRef<AudioContext | null>(null);
-  const sourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
-  const processorRef = useRef<ScriptProcessorNode | null>(null);
-  const streamRef = useRef<MediaStream | null>(null);
-  const samplesRef = useRef<Float32Array[]>([]);
-  const sampleRateRef = useRef(16000);
-  const recordingGenerationRef = useRef(0);
-  const transcriptionAttemptRef = useRef(0);
-  const voiceRecordingCacheRef = useRef(new VoiceAnswerRecordingCache());
   const answerSubmissionGuardRef = useRef(new AnswerSubmissionGuard());
   const mountedRef = useRef(false);
   const executionSequenceRef = useRef(0);
   const clientAnswerRef = useRef<ClientAnswerDescriptor | null>(null);
   const pendingAnswerRef = useRef<AnswerInterviewRequest | null>(null);
-  const questionSpeechRef = useRef<QuestionSpeechController | null>(null);
-  const reviewRecordingsRef = useRef(new Map<string, ReviewRecording>());
 
   function answerStorage(): ClientAnswerStorage | null {
     try {
@@ -182,68 +147,13 @@ export function InterviewView() {
     return clientAnswerId;
   }
 
-  const releaseRecordingResources = useCallback((options: ReleaseRecordingOptions = {}) => {
-    const {
-      clearAnswerTimer = true,
-      clearSamples = true,
-      updateState = true,
-    } = options;
-
-    recordingGenerationRef.current += 1;
-
-    const processor = processorRef.current;
-    processorRef.current = null;
-    if (processor) {
-      processor.onaudioprocess = null;
-      try {
-        processor.disconnect();
-      } catch {}
-    }
-
-    const source = sourceRef.current;
-    sourceRef.current = null;
-    if (source) {
-      try {
-        source.disconnect();
-      } catch {}
-    }
-
-    const stream = streamRef.current;
-    streamRef.current = null;
-    stream?.getTracks().forEach((track) => track.stop());
-
-    const audioContext = audioContextRef.current;
-    audioContextRef.current = null;
-    if (audioContext && audioContext.state !== 'closed') {
-      void audioContext.close().catch(() => {});
-    }
-
-    if (clearSamples) samplesRef.current = [];
-    if (clearAnswerTimer) answerStartedAt.current = 0;
-    if (updateState && mountedRef.current) setIsRecording(false);
-  }, []);
-
-  const clearCachedVoiceRecording = useCallback((updateState = true) => {
-    transcriptionAttemptRef.current += 1;
-    voiceRecordingCacheRef.current.clear();
-    if (updateState && mountedRef.current) setCanRetryTranscription(false);
-  }, []);
-
   useEffect(() => {
     mountedRef.current = true;
-    const questionSpeech = createBrowserQuestionSpeechController(({ phase: nextPhase }) => {
-      if (mountedRef.current) setSpeechPhase(nextPhase);
-    });
-    questionSpeechRef.current = questionSpeech;
     return () => {
       mountedRef.current = false;
-      questionSpeechRef.current = null;
-      questionSpeech.dispose();
       answerSubmissionGuardRef.current.invalidate();
-      clearCachedVoiceRecording(false);
-      releaseRecordingResources({ updateState: false });
     };
-  }, [clearCachedVoiceRecording, releaseRecordingResources]);
+  }, []);
 
   useEffect(() => {
     const storage = answerStorage();
@@ -437,7 +347,6 @@ export function InterviewView() {
       return;
     }
     answerSubmissionGuardRef.current.invalidate();
-    clearCachedVoiceRecording();
     const previousInterviewId = readClientAnswerDescriptor(answerStorage())?.interviewId;
 
     setBusy(true);
@@ -467,7 +376,6 @@ export function InterviewView() {
       setPendingQuestion(null);
       setPhase('questioning');
       answerStartedAt.current = Date.now();
-      speakQuestion(data.question.text);
     } catch (err) {
       handleExecutionError(err, 'start', runId);
     } finally {
@@ -494,11 +402,9 @@ export function InterviewView() {
       setFailedOperation('answer');
       return;
     }
-    stopQuestionSpeech();
     setBusy(true);
     setBusyLabel('正在检索证据、核对事实并规划追问');
     setError(null);
-    setCanRetryTranscription(false);
     setFailedOperation(null);
     const request: AnswerInterviewRequest = reusable ?? {
       action: 'answer',
@@ -523,22 +429,7 @@ export function InterviewView() {
       if (!isCurrentSubmission()) return;
       completeExecution(runId);
       pendingAnswerRef.current = null;
-      const submittedRecording = inputMode === 'voice'
-        ? voiceRecordingCacheRef.current.currentFor(interviewId, question.id)
-        : null;
-      if (submittedRecording) {
-        try {
-          reviewRecordingsRef.current.set(question.id, await recordingToDataUrl(
-            question.id,
-            submittedRecording.blob,
-            submittedRecording.durationMs,
-          ));
-        } catch {
-          // Textual review remains available if this browser cannot encode audio.
-        }
-      }
-      clearCachedVoiceRecording();
-      releaseRecordingResources();
+      answerStartedAt.current = 0;
       setFeedback(data.feedback);
       setPendingQuestion(data.nextQuestion);
       setProgress(data.progress);
@@ -563,7 +454,6 @@ export function InterviewView() {
       void loadReport();
       return;
     }
-    clearCachedVoiceRecording();
     const nextQuestion = pendingQuestion;
     pendingAnswerRef.current = null;
     setQuestion(nextQuestion);
@@ -572,14 +462,11 @@ export function InterviewView() {
     setPhase('questioning');
     if (interviewId) answerIdFor(interviewId, nextQuestion.id);
     answerStartedAt.current = Date.now();
-    speakQuestion(nextQuestion.text);
   }
 
   async function loadReport() {
     if (!interviewId || busy) return;
-    clearCachedVoiceRecording();
-    releaseRecordingResources();
-    stopQuestionSpeech();
+    answerStartedAt.current = 0;
     setBusy(true);
     setBusyLabel('正在生成证据化面试报告');
     setError(null);
@@ -603,9 +490,7 @@ export function InterviewView() {
 
   function resetInterview() {
     answerSubmissionGuardRef.current.invalidate();
-    clearCachedVoiceRecording();
-    releaseRecordingResources();
-    stopQuestionSpeech();
+    answerStartedAt.current = 0;
     if (interviewId) {
       clearExecutionHistory(answerStorage(), interviewId);
       clearInterviewEventSequence(answerStorage(), interviewId);
@@ -628,7 +513,6 @@ export function InterviewView() {
     setBusyLabel('');
     setExecutionRuns([]);
     setFailedOperation(null);
-    reviewRecordingsRef.current.clear();
   }
 
   async function exportReview() {
@@ -639,7 +523,7 @@ export function InterviewView() {
       const review = await interviewClient.review(interviewId);
       downloadInterviewReview(buildInterviewReviewHtml({
         review,
-        recordings: [...reviewRecordingsRef.current.values()],
+        recordings: [],
         executionRuns,
       }), interviewId);
     } catch (exportError) {
@@ -648,122 +532,6 @@ export function InterviewView() {
         : '复盘导出失败，请稍后重试。');
     } finally {
       setExportingReview(false);
-    }
-  }
-
-  function speakQuestion(text: string) {
-    void questionSpeechRef.current?.speak(text);
-  }
-
-  function stopQuestionSpeech() {
-    questionSpeechRef.current?.cancel();
-  }
-
-  function toggleQuestionSpeech(text: string) {
-    const controller = questionSpeechRef.current;
-    if (!controller) return;
-    if (controller.active) {
-      controller.cancel();
-      return;
-    }
-    void controller.speak(text);
-  }
-
-  async function startRecording() {
-    stopQuestionSpeech();
-    const generation = recordingGenerationRef.current + 1;
-    recordingGenerationRef.current = generation;
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      if (!mountedRef.current || recordingGenerationRef.current !== generation) {
-        stream.getTracks().forEach((track) => track.stop());
-        return;
-      }
-      streamRef.current = stream;
-      const AudioContextCtor = window.AudioContext || (window as typeof window & { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      const audioContext = new AudioContextCtor();
-      audioContextRef.current = audioContext;
-      const source = audioContext.createMediaStreamSource(stream);
-      sourceRef.current = source;
-      const processor = audioContext.createScriptProcessor(4096, 1, 1);
-      processorRef.current = processor;
-      samplesRef.current = [];
-      sampleRateRef.current = audioContext.sampleRate;
-      processor.onaudioprocess = (event) => {
-        samplesRef.current.push(new Float32Array(event.inputBuffer.getChannelData(0)));
-      };
-      source.connect(processor);
-      processor.connect(audioContext.destination);
-      clearCachedVoiceRecording();
-      setIsRecording(true);
-      setError(null);
-    } catch (err) {
-      if (recordingGenerationRef.current === generation) {
-        releaseRecordingResources({ clearAnswerTimer: false });
-        if (mountedRef.current) setError(`无法开始录音：${(err as Error).message}`);
-      }
-    }
-  }
-
-  async function stopRecording() {
-    const chunks = samplesRef.current;
-    const sourceRate = sampleRateRef.current;
-    const durationMs = Math.max(0, Date.now() - answerStartedAt.current);
-    const activeInterviewId = interviewId;
-    const activeQuestionId = question?.id;
-    const wav = encodeWav(chunks, sourceRate);
-    releaseRecordingResources({ clearAnswerTimer: false });
-    if (!activeInterviewId || !activeQuestionId) return;
-
-    voiceRecordingCacheRef.current.cache(wav, durationMs, activeInterviewId, activeQuestionId);
-    setCanRetryTranscription(false);
-    await analyzeCachedVoiceRecording();
-  }
-
-  async function analyzeCachedVoiceRecording() {
-    const activeInterviewId = interviewId;
-    const activeQuestionId = question?.id;
-    if (!activeInterviewId || !activeQuestionId) return;
-    const recording = voiceRecordingCacheRef.current.currentFor(activeInterviewId, activeQuestionId);
-    if (!recording) {
-      setCanRetryTranscription(false);
-      setError('录音缓存已失效，请重新录音。');
-      return;
-    }
-
-    const attempt = transcriptionAttemptRef.current + 1;
-    transcriptionAttemptRef.current = attempt;
-    setBusy(true);
-    setBusyLabel('正在转写回答');
-    setError(null);
-    setFailedOperation(null);
-    setCanRetryTranscription(false);
-    try {
-      const result = await voiceRecordingCacheRef.current.transcribe(activeInterviewId, activeQuestionId);
-      if (!result
-        || !mountedRef.current
-        || transcriptionAttemptRef.current !== attempt
-        || !voiceRecordingCacheRef.current.isCurrent(recording)) return;
-      setBusy(false);
-      setBusyLabel('');
-      await submitAnswer(result.text, 'voice', result.recording.durationMs);
-    } catch (err) {
-      if (!mountedRef.current
-        || transcriptionAttemptRef.current !== attempt
-        || !voiceRecordingCacheRef.current.isCurrent(recording)) return;
-      const reason = voiceTranscriptionErrorMessage(err);
-      const retryable = err instanceof VoiceTranscriptionError && err.retryable;
-      setError(retryable
-        ? `语音转写失败：${reason}。录音已保留，无需重新回答。`
-        : `语音转写失败：${reason}`);
-      setCanRetryTranscription(retryable);
-    } finally {
-      if (mountedRef.current
-        && transcriptionAttemptRef.current === attempt
-        && voiceRecordingCacheRef.current.isCurrent(recording)) {
-        setBusy(false);
-        setBusyLabel('');
-      }
     }
   }
 
@@ -903,10 +671,7 @@ export function InterviewView() {
           error={error}
           busy={busy}
           label={busyLabel}
-          onRetry={canRetryTranscription
-            ? () => void analyzeCachedVoiceRecording()
-            : failedOperation ? retryFailedOperation : undefined}
-          retryLabel={canRetryTranscription ? '重新分析录音' : undefined}
+          onRetry={failedOperation ? retryFailedOperation : undefined}
         />
         <ExecutionTimeline runs={executionRuns} />
 
@@ -914,11 +679,7 @@ export function InterviewView() {
           <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_300px]">
             <main className="min-w-0 space-y-4">
               <section className="rounded-lg border border-slate-200 bg-white p-5 shadow-card sm:p-6">
-                <QuestionHeader
-                  question={question}
-                  speechPhase={speechPhase}
-                  onSpeak={() => toggleQuestionSpeech(question.text)}
-                />
+                <QuestionHeader question={question} />
                 <p className="mt-5 text-lg font-semibold leading-8 text-primary">{question.text}</p>
                 {question.adaptation && (
                   <div className="mt-4 flex items-start gap-2 border-l-2 border-amber-400 bg-amber-50/70 px-3 py-2 text-xs leading-5 text-amber-800">
@@ -945,18 +706,7 @@ export function InterviewView() {
                   placeholder="直接回答。面试官会核对事实、项目归属、指标与技术取舍。"
                   className="w-full resize-none rounded-md border border-slate-200 bg-slate-50 px-4 py-3 text-sm leading-6 text-slate-700 outline-none focus:border-accent/60 focus:bg-white focus:ring-2 focus:ring-accent/10"
                 />
-                <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
-                  <button
-                    type="button"
-                    onClick={() => void (isRecording ? stopRecording() : startRecording())}
-                    disabled={busy}
-                    className={`flex h-10 items-center gap-2 rounded-md px-4 text-xs font-semibold ${
-                      isRecording ? 'border border-red-200 bg-red-50 text-red-600' : 'border border-slate-200 text-slate-600 hover:bg-slate-50'
-                    }`}
-                  >
-                    {isRecording ? <Square size={14} /> : <Mic size={14} />}
-                    {isRecording ? '停止并分析' : '语音回答'}
-                  </button>
+                <div className="mt-3 flex flex-wrap items-center justify-end gap-3">
                   <button
                     type="button"
                     onClick={() => void submitAnswer(answer)}
@@ -1169,38 +919,13 @@ function InterviewTopbar({ progress, config, onReset, onExport, exporting, canEx
   );
 }
 
-function QuestionHeader({
-  question,
-  speechPhase,
-  onSpeak,
-}: {
-  question: InterviewQuestion;
-  speechPhase: QuestionSpeechPhase;
-  onSpeak: () => void;
-}) {
-  const isLoading = speechPhase === 'loading';
-  const isSpeaking = speechPhase === 'speaking';
+function QuestionHeader({ question }: { question: InterviewQuestion }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <span className="rounded bg-primary px-2 py-1 text-[11px] font-semibold text-white">Q{question.index}</span>
       <span className="rounded bg-slate-100 px-2 py-1 text-[11px] font-medium text-slate-600">{questionKindLabel(question.kind, question.focus)}</span>
       <span className="rounded bg-sky-50 px-2 py-1 text-[11px] font-medium text-sky-700">{question.topic}</span>
       <span className="text-[11px] text-slate-400">深度 L{question.depth}/{question.maxDepth}</span>
-      <button
-        type="button"
-        title={isLoading || isSpeaking ? '停止朗读' : '朗读问题'}
-        aria-label={isLoading || isSpeaking ? '停止朗读' : '朗读问题'}
-        onClick={onSpeak}
-        className="ml-auto flex h-8 w-8 items-center justify-center rounded-md text-slate-400 hover:bg-slate-100 hover:text-accent"
-      >
-        {isLoading ? (
-          <Loader2 size={15} className="animate-spin text-accent" />
-        ) : isSpeaking ? (
-          <Square size={14} className="text-accent" />
-        ) : (
-          <Volume2 size={15} />
-        )}
-      </button>
     </div>
   );
 }
@@ -1589,56 +1314,4 @@ function claimVerdictClass(verdict: InterviewFeedback['claimChecks'][number]['ve
     contradicted: 'text-red-700',
     not_in_material: 'text-amber-700',
   }[verdict];
-}
-
-function encodeWav(chunks: Float32Array[], sourceRate: number): Blob {
-  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0);
-  const merged = new Float32Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.length;
-  }
-  const targetRate = 16000;
-  const samples = downsample(merged, sourceRate, targetRate);
-  const buffer = new ArrayBuffer(44 + samples.length * 2);
-  const view = new DataView(buffer);
-  writeAscii(view, 0, 'RIFF');
-  view.setUint32(4, 36 + samples.length * 2, true);
-  writeAscii(view, 8, 'WAVE');
-  writeAscii(view, 12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, targetRate, true);
-  view.setUint32(28, targetRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeAscii(view, 36, 'data');
-  view.setUint32(40, samples.length * 2, true);
-  let cursor = 44;
-  for (const sample of samples) {
-    const clamped = Math.max(-1, Math.min(1, sample));
-    view.setInt16(cursor, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
-    cursor += 2;
-  }
-  return new Blob([buffer], { type: 'audio/wav' });
-}
-
-function downsample(input: Float32Array, sourceRate: number, targetRate: number): Float32Array {
-  if (sourceRate === targetRate) return input;
-  const ratio = sourceRate / targetRate;
-  const output = new Float32Array(Math.max(1, Math.round(input.length / ratio)));
-  for (let i = 0; i < output.length; i++) {
-    const start = Math.floor(i * ratio);
-    const end = Math.min(input.length, Math.floor((i + 1) * ratio));
-    let sum = 0;
-    for (let j = start; j < end; j++) sum += input[j];
-    output[i] = sum / Math.max(1, end - start);
-  }
-  return output;
-}
-
-function writeAscii(view: DataView, offset: number, text: string) {
-  for (let i = 0; i < text.length; i++) view.setUint8(offset + i, text.charCodeAt(i));
 }

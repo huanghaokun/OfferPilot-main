@@ -17,7 +17,6 @@ RUN apt-get update \
 WORKDIR /app
 COPY --from=build /out/offerpilot-api ./offerpilot-api
 COPY knowledge/ ./knowledge/
-COPY config/question-sources.json ./question-sources.json
 
 RUN mkdir -p /app/data /app/config \
     && chown -R offerpilot:offerpilot /app \
@@ -27,7 +26,6 @@ USER offerpilot
 ENV PORT=3001
 ENV KNOWLEDGE_DIR=/app/knowledge
 ENV DB_PATH=/app/data/offerpilot.db
-ENV OFFERPILOT_QUESTION_SOURCES_FILE=/app/question-sources.json
 EXPOSE 3001
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \

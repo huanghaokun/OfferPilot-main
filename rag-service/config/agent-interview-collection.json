@@ -1,0 +1,27 @@
+{
+  "id": "agent-interview-experiences",
+  "name": "Agent 工程与面试经历",
+  "seed_urls": [
+    "https://onefly.top/zero2Agent/learn-agent-interview/07-engineering-pitfalls/index.html",
+    "https://onefly.top/zero2Agent/learn-agent-interview/08-prompt-engineering/index.html"
+  ],
+  "explicit_urls": [
+    "https://www.nowcoder.com/feed/main/detail/ed5e9d17f26e489da94afbf1241b885e",
+    "https://www.nowcoder.com/feed/main/detail/9ca655a5f5a9472da0c27670c8cc9d8c"
+  ],
+  "discovery_rules": [
+    {
+      "domain": "onefly.top",
+      "path_prefixes": ["/zero2Agent/learn-agent-interview/"],
+      "max_depth": 1
+    },
+    {
+      "domain": "www.nowcoder.com",
+      "path_prefixes": ["/feed/main/detail/"],
+      "max_depth": 1
+    }
+  ],
+  "max_pages": 100,
+  "sync_interval_minutes": 1440,
+  "tags": ["agent", "interview", "engineering"]
+}

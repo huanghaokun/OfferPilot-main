@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"offerpilot/backend/internal/assessment"
 	"offerpilot/backend/internal/chat"
 	"offerpilot/backend/internal/config"
 	"offerpilot/backend/internal/harness"
@@ -22,11 +23,10 @@ import (
 	"offerpilot/backend/internal/jobmatch"
 	"offerpilot/backend/internal/knowledge"
 	"offerpilot/backend/internal/llm"
-	"offerpilot/backend/internal/questionbank"
+	"offerpilot/backend/internal/mcp"
+	"offerpilot/backend/internal/observability"
 	"offerpilot/backend/internal/resumediagnosis"
 	"offerpilot/backend/internal/session"
-	"offerpilot/backend/internal/speech"
-	"offerpilot/backend/internal/webcrawler"
 )
 
 func main() {
@@ -34,6 +34,11 @@ func main() {
 		fatal("load environment", err)
 	}
 	logger := newLogger()
+	obsRecorder := observability.NewRecorder(observability.RecorderOptions{
+		ServiceName:  envOr("OTEL_SERVICE_NAME", "offerpilot-api"),
+		Capacity:     intEnv("OFFERPILOT_OBSERVABILITY_SPAN_CAPACITY", 512),
+		OTLPEndpoint: os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT"),
+	})
 
 	knowledgeDirectory, err := resolveKnowledgeDirectory(envOr("KNOWLEDGE_DIR", "knowledge"))
 	if err != nil {
@@ -60,11 +65,39 @@ func main() {
 			logger.Error("close interview database", "error", closeErr)
 		}
 	}()
+	assessmentStore, err := assessment.OpenSQLiteStore(databasePath)
+	if err != nil {
+		fatal("open assessment database", err)
+	}
+	defer func() {
+		if closeErr := assessmentStore.Close(); closeErr != nil {
+			logger.Error("close assessment database", "error", closeErr)
+		}
+	}()
+	localAssessmentCatalog, err := knowledge.NewAssessmentCatalog(index)
+	if err != nil {
+		fatal("create assessment knowledge catalog", err)
+	}
+	var assessmentCatalog assessment.Catalog = localAssessmentCatalog
+	if ragURL := strings.TrimSpace(os.Getenv("OFFERPILOT_RAG_URL")); ragURL != "" {
+		remoteCatalog, catalogErr := knowledge.NewContinuousRAGCatalog(ragURL, &http.Client{
+			Timeout: durationEnv("OFFERPILOT_RAG_TIMEOUT", 3*time.Second),
+			Transport: &observability.Transport{
+				Base:        http.DefaultTransport,
+				Recorder:    obsRecorder,
+				PeerService: "continuous-rag",
+			},
+		})
+		if catalogErr != nil {
+			fatal("configure continuous RAG catalog", catalogErr)
+		}
+		assessmentCatalog = knowledge.NewCompositeAssessmentCatalog(localAssessmentCatalog, remoteCatalog)
+		logger.Info("continuous RAG assessment catalog enabled", "url", ragURL)
+	}
 
 	var interviewAgent interview.Agent
+	var assessmentAgent assessment.Agent
 	var chatClient httpapi.ChatClient
-	var crawlerAgent *webcrawler.Agent
-	var questionBank *questionbank.Service
 	var matcherAgent *jobmatch.Agent
 	var resumeDiagnosticianAgent *resumediagnosis.Agent
 	textModelConfig := llm.ConfigFromEnv()
@@ -109,42 +142,9 @@ func main() {
 		if err != nil {
 			fatal("register interview agents", err)
 		}
-		crawlerFetcher := webcrawler.NewFetcher(webcrawler.Options{
-			RequestTimeout:       durationEnv("OFFERPILOT_CRAWLER_REQUEST_TIMEOUT", 10*time.Second),
-			MaxResponseBytes:     int64(intEnv("OFFERPILOT_CRAWLER_MAX_RESPONSE_BYTES", 2<<20)),
-			MaxRedirects:         intEnv("OFFERPILOT_CRAWLER_MAX_REDIRECTS", 3),
-			AllowBenchmarkTunnel: boolEnv("OFFERPILOT_ALLOW_TUN_FAKE_IP", !strings.EqualFold(os.Getenv("NODE_ENV"), "production")),
-		})
-		crawlerAgent, err = webcrawler.NewAgentWithOptions(runtime, crawlerFetcher, webcrawler.AgentOptions{
-			MaxFallbackIterations: intEnv("OFFERPILOT_CRAWLER_FALLBACK_MAX_ITERATIONS", 4),
-			FallbackTimeout:       durationEnv("OFFERPILOT_CRAWLER_FALLBACK_TIMEOUT", 90*time.Second),
-			DecisionTimeout:       durationEnv("OFFERPILOT_CRAWLER_DECISION_TIMEOUT", 60*time.Second),
-		})
+		assessmentAgent, err = harness.NewAssessmentAgent(runtime)
 		if err != nil {
-			fatal("register web crawler agent", err)
-		}
-		sourceConfigPath, sourcePathErr := resolveOptionalFile(envOr("OFFERPILOT_QUESTION_SOURCES_FILE", "config/question-sources.json"))
-		if sourcePathErr != nil {
-			logger.Info("question bank synchronization is disabled", "reason", sourcePathErr)
-		} else {
-			sourceConfig, configErr := questionbank.LoadConfig(sourceConfigPath)
-			if configErr != nil {
-				fatal("load question bank source config", configErr)
-			}
-			extractor, extractorErr := questionbank.NewLLMExtractor(runtime, durationEnv("OFFERPILOT_QUESTION_EXTRACTOR_TIMEOUT", 90*time.Second))
-			if extractorErr != nil {
-				fatal("register question bank extractor", extractorErr)
-			}
-			questionBank, err = questionbank.NewService(sourceConfig, crawlerFetcher, extractor, retriever, questionbank.Options{
-				KnowledgeDirectory: knowledgeDirectory,
-				SyncTimeout:        durationEnv("OFFERPILOT_QUESTION_SYNC_TIMEOUT", 10*time.Minute),
-				ScheduleInterval:   durationEnv("OFFERPILOT_QUESTION_SYNC_INTERVAL", 0),
-				Logger:             logger,
-			})
-			if err != nil {
-				fatal("configure question bank synchronization", err)
-			}
-			defer questionBank.Close()
+			fatal("register assessment agents", err)
 		}
 		matcherAgent, err = jobmatch.NewAgent(runtime, jobmatch.AgentOptions{
 			Timeout: durationEnv("OFFERPILOT_MATCHER_TIMEOUT", 90*time.Second),
@@ -175,28 +175,21 @@ func main() {
 		)
 	}
 
-	var speechClient httpapi.SpeechClient
-	speechConfigured := strings.TrimSpace(os.Getenv("MIMO_API_KEY")) != ""
-	if speechConfigured {
-		speechClient, err = speech.New(speech.Config{
-			APIKey:      os.Getenv("MIMO_API_KEY"),
-			BaseURL:     envOr("MIMO_BASE_URL", "https://api.xiaomimimo.com/v1"),
-			ASRModel:    envOr("MIMO_ASR_MODEL", "mimo-v2.5-asr"),
-			TTSModel:    envOr("MIMO_TTS_MODEL", "mimo-v2.5-tts"),
-			TTSVoice:    envOr("MIMO_TTS_VOICE", "mimo_default"),
-			ASRLanguage: envOr("MIMO_ASR_LANGUAGE", "auto"),
-			Timeout:     durationEnv("MIMO_TIMEOUT", 60*time.Second),
-		}, nil)
-		if err != nil {
-			fatal("configure speech model", err)
-		}
-	}
-
 	interviewService := interview.NewService(interview.Dependencies{
 		Agent:     interviewAgent,
 		Retriever: retriever,
 		Store:     interviewStore,
 	})
+	mcpServer := mcp.NewServer("offerpilot-mcp", config.Version)
+	if mcpErr := mcp.RegisterOfferPilotCapabilities(mcpServer, mcp.OfferPilotDependencies{
+		Knowledge:     index,
+		Matcher:       matcherAgent,
+		EvalExporter:  interviewService,
+		Observability: obsRecorder,
+	}); mcpErr != nil {
+		fatal("register MCP capabilities", mcpErr)
+	}
+	assessmentService := assessment.NewService(assessmentCatalog, assessmentAgent, assessmentStore)
 	authRequired := strings.EqualFold(os.Getenv("NODE_ENV"), "production") || boolEnv("OFFERPILOT_REQUIRE_AUTH", false)
 	api, err := httpapi.New(httpapi.Config{
 		Version:                 config.Version,
@@ -205,20 +198,16 @@ func main() {
 		AllowedOrigins:          csvEnv("OFFERPILOT_ALLOWED_ORIGINS", []string{"http://localhost:3000", "http://127.0.0.1:3000"}),
 		MaxJSONBodyBytes:        int64(intEnv("OFFERPILOT_MAX_JSON_BODY_BYTES", 256<<10)),
 		MaxInterviewBytes:       int64(intEnv("OFFERPILOT_MAX_INTERVIEW_BODY_BYTES", 2<<20)),
-		MaxAudioBodyBytes:       int64(intEnv("OFFERPILOT_MAX_AUDIO_BODY_BYTES", 25<<20)),
 		MaxResumeDiagnosisBytes: int64(intEnv("OFFERPILOT_MAX_RESUME_DIAGNOSIS_BODY_BYTES", 12<<20)),
 		MaxMessageChars:         intEnv("OFFERPILOT_MAX_MESSAGE_CHARS", 20000),
-		MaxTTSTextChars:         intEnv("OFFERPILOT_MAX_TTS_TEXT_CHARS", 5000),
-		MaxURLChars:             intEnv("OFFERPILOT_MAX_URL_CHARS", 4096),
 		KnowledgeEntries:        index.Len(),
 		ModelConfigured:         modelConfigured,
-		SpeechConfigured:        speechConfigured,
 	}, httpapi.Dependencies{
 		Interview:           interviewService,
+		Assessment:          assessmentService,
+		Observability:       obsRecorder,
+		MCPHandler:          mcpServer,
 		Chat:                chatClient,
-		Speech:              speechClient,
-		Crawler:             crawlerAgent,
-		QuestionBank:        questionBank,
 		Knowledge:           retriever,
 		Matcher:             matcherAgent,
 		ResumeDiagnostician: resumeDiagnosticianAgent,
@@ -243,9 +232,6 @@ func main() {
 			"text_provider", textModelConfig.Provider,
 			"text_model", textModelConfig.Model,
 			"model_configured", modelConfigured,
-			"speech_configured", speechConfigured,
-			"crawler_configured", crawlerAgent != nil,
-			"question_bank_sync_configured", questionBank != nil,
 			"matcher_configured", matcherAgent != nil,
 			"resume_diagnostician_configured", resumeDiagnosticianAgent != nil,
 			"auth_required", authRequired,
@@ -257,6 +243,12 @@ func main() {
 
 	signalContext, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	go runAssessmentScheduler(
+		signalContext,
+		assessmentService,
+		durationEnv("OFFERPILOT_ASSESSMENT_SCHEDULER_INTERVAL", time.Minute),
+		logger,
+	)
 	select {
 	case <-signalContext.Done():
 		logger.Info("shutdown requested", "signal", signalContext.Err())
@@ -268,6 +260,33 @@ func main() {
 	if err := server.Shutdown(shutdownContext); err != nil {
 		logger.Error("graceful shutdown failed", "error", err)
 		_ = server.Close()
+	}
+}
+
+func runAssessmentScheduler(ctx context.Context, service *assessment.Service, interval time.Duration, logger *slog.Logger) {
+	if interval <= 0 {
+		return
+	}
+	run := func() {
+		created, err := service.MaterializeDue(ctx, time.Now().UTC())
+		if err != nil && ctx.Err() == nil {
+			logger.Warn("assessment scheduler tick failed", "error", err.Error())
+			return
+		}
+		if created > 0 {
+			logger.Info("assessment daily tasks materialized", "count", created)
+		}
+	}
+	run()
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			run()
+		}
 	}
 }
 
@@ -338,30 +357,6 @@ func resolveDataPath(configured string) (string, error) {
 		return "", err
 	}
 	return path, nil
-}
-
-func resolveOptionalFile(configured string) (string, error) {
-	configured = strings.TrimSpace(configured)
-	if configured == "" {
-		return "", errors.New("source config path is empty")
-	}
-	if filepath.IsAbs(configured) {
-		info, err := os.Stat(configured)
-		if err != nil || info.IsDir() {
-			return "", fmt.Errorf("%s does not exist or is not a file", configured)
-		}
-		return filepath.Clean(configured), nil
-	}
-	workingDirectory, err := os.Getwd()
-	if err != nil {
-		return "", err
-	}
-	for _, candidate := range []string{filepath.Join(workingDirectory, configured), filepath.Join(filepath.Dir(workingDirectory), configured)} {
-		if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
-			return filepath.Abs(candidate)
-		}
-	}
-	return "", fmt.Errorf("%s not found from %s or its parent", configured, workingDirectory)
 }
 
 func isDirectory(path string) bool {

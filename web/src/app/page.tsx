@@ -9,6 +9,7 @@ import { InterviewView } from '@/components/InterviewView';
 import { ResumeView } from '@/components/ResumeView';
 import { MatchView } from '@/components/MatchView';
 import { DashboardView } from '@/components/DashboardView';
+import { AssessmentView } from '@/components/AssessmentView';
 import { ExportButton } from '@/components/ExportButton';
 import { ConfigModal } from '@/components/ConfigModal';
 import { ArrowDown, Compass, MessageSquare, FileText, BarChart3 } from 'lucide-react';
@@ -19,7 +20,6 @@ export default function Home() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [isStreaming, setIsStreaming] = useState(false);
   const [isThinking, setIsThinking] = useState(false);
-  const [isTranscribing, setIsTranscribing] = useState(false);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [model, setModel] = useState('');
   const [activeView, setActiveView] = useState<ViewType>('chat');
@@ -137,81 +137,6 @@ export default function Home() {
     } finally {
       setIsStreaming(false);
       setIsThinking(false);
-    }
-  }
-
-  async function handleAudioAnswer(audio: Blob, fileName?: string) {
-    if (isStreaming || isTranscribing) return;
-
-    setIsTranscribing(true);
-    const pendingId = Date.now().toString();
-    const displayName = fileName ?? `recording-${Date.now()}.wav`;
-    const audioUrl = URL.createObjectURL(audio);
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: pendingId,
-        role: 'process',
-        content: '录音已保存，正在转写并准备诊断。',
-        status: '转写中',
-        audioUrl,
-        audioName: displayName,
-      },
-    ]);
-
-    try {
-      const response = await fetch('/api/transcribe', {
-        method: 'POST',
-        headers: {
-          'Content-Type': audio.type || 'audio/wav',
-          'X-File-Name': displayName,
-        },
-        body: audio,
-      });
-
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error ?? '转写失败');
-
-      const transcript = data.text as string;
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === pendingId
-            ? { ...m, content: '录音转写完成，正在生成诊断。', status: '诊断中', transcript }
-            : m,
-        ),
-      );
-
-      const diagnosticPrompt = [
-        '请基于下面这段录音转写做面试回答诊断。',
-        '',
-        '要求：',
-        '1. 先识别并复述“面试官问题”和“候选人回答”。',
-        '2. 只围绕识别出的面试官问题评分，不要把回答里的关键词当成新的题目。',
-        '3. 如果转写里没有明确问题，请先指出信息不足，再基于可见内容谨慎诊断。',
-        '4. 输出评分、考察维度、亮点、差距、改进建议和参考回答。',
-        '',
-        '录音转写：',
-        transcript,
-      ].join('\n');
-
-      await sendMessage(diagnosticPrompt, { showUserMessage: false });
-
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === pendingId ? { ...m, content: '录音诊断完成。', status: '完成' } : m,
-        ),
-      );
-    } catch (err) {
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.id === pendingId
-            ? { ...m, content: `录音转写失败: ${(err as Error).message}`, isError: true, status: '失败' }
-            : m,
-        ),
-      );
-    } finally {
-      setIsTranscribing(false);
     }
   }
 
@@ -343,14 +268,13 @@ export default function Home() {
             </div>
             <ChatInput
               onSend={sendMessage}
-              onAudioAnswer={handleAudioAnswer}
               disabled={isStreaming}
-              isTranscribing={isTranscribing}
             />
           </>
         )}
 
         {activeView === 'interview' && <InterviewView />}
+        {activeView === 'assessment' && <AssessmentView />}
         {activeView === 'resume' && <ResumeView />}
         {activeView === 'match' && <MatchView />}
         {activeView === 'dashboard' && <DashboardView />}

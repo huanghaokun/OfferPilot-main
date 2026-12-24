@@ -1,0 +1,88 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://offerpilot.local/schemas/diagnosis-assessor-gold-v1.json",
+  "title": "OfferPilot Assessor human calibration set",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "goldVersion", "corpusVersion", "status", "minimumReviewers", "selectionPolicy", "cases"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "goldVersion": { "type": "string", "minLength": 1 },
+    "corpusVersion": { "type": "string", "minLength": 1 },
+    "status": { "enum": ["draft", "frozen"] },
+    "minimumReviewers": { "type": "integer", "minimum": 2 },
+    "selectionPolicy": { "type": "string", "minLength": 1 },
+    "cases": {
+      "type": "array",
+      "minItems": 20,
+      "maxItems": 30,
+      "items": { "$ref": "#/$defs/goldCase" }
+    }
+  },
+  "$defs": {
+    "dimension": {
+      "enum": ["correctness", "depth", "specificity", "ownership", "metrics", "tradeoffs"]
+    },
+    "label": {
+      "enum": ["strong", "partial", "incorrect", "off_topic", "insufficient"]
+    },
+    "scores": {
+      "type": "object",
+      "propertyNames": { "$ref": "#/$defs/dimension" },
+      "additionalProperties": { "type": "integer", "minimum": 1, "maximum": 5 }
+    },
+    "review": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["reviewerId", "label", "applicableDimensions", "scores", "rationale"],
+      "properties": {
+        "reviewerId": { "type": "string", "minLength": 1 },
+        "label": { "$ref": "#/$defs/label" },
+        "applicableDimensions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/dimension" }
+        },
+        "scores": { "$ref": "#/$defs/scores" },
+        "rationale": { "type": "string", "minLength": 1 }
+      }
+    },
+    "adjudication": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "applicableDimensions", "scores", "scoreRange", "rationale"],
+      "properties": {
+        "label": { "$ref": "#/$defs/label" },
+        "applicableDimensions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "$ref": "#/$defs/dimension" }
+        },
+        "scores": { "$ref": "#/$defs/scores" },
+        "scoreRange": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "integer", "minimum": 0, "maximum": 100 },
+            { "type": "integer", "minimum": 0, "maximum": 100 }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "rationale": { "type": "string", "minLength": 1 }
+      }
+    },
+    "goldCase": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["caseId", "rubricKind", "reviewers"],
+      "properties": {
+        "caseId": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
+        "rubricKind": { "enum": ["technical", "project", "system_design", "bad_answer"] },
+        "reviewers": { "type": "array", "items": { "$ref": "#/$defs/review" } },
+        "adjudication": { "$ref": "#/$defs/adjudication" }
+      }
+    }
+  }
+}

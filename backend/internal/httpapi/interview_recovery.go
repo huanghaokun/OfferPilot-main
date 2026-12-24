@@ -18,6 +18,32 @@ type interviewReviewService interface {
 	Review(context.Context, string) (interview.ReviewSnapshot, error)
 }
 
+type interviewEvalExportService interface {
+	ExportEvalCase(context.Context, string, interview.EvalExportOptions) (interview.EvalExportResult, error)
+}
+
+func (s *Server) handleInterviewEvalExport(response http.ResponseWriter, request *http.Request) {
+	exporter, ok := s.interview.(interviewEvalExportService)
+	if !ok {
+		writeAPIError(response, http.StatusServiceUnavailable, string(interview.CodeUnavailable), "Interview eval export is not configured", true, "")
+		return
+	}
+	interviewID := strings.TrimSpace(request.PathValue("interviewId"))
+	query := request.URL.Query()
+	result, err := exporter.ExportEvalCase(request.Context(), interviewID, interview.EvalExportOptions{
+		CaseID:         query.Get("caseId"),
+		Title:          query.Get("title"),
+		Mode:           query.Get("mode"),
+		Seniority:      query.Get("seniority"),
+		PrivateMarkers: query["privateMarker"],
+	})
+	if err != nil {
+		writeInterviewError(response, err)
+		return
+	}
+	writeJSON(response, http.StatusOK, result)
+}
+
 func (s *Server) handleInterviewReview(response http.ResponseWriter, request *http.Request) {
 	recovery, ok := s.interview.(interviewReviewService)
 	if !ok {

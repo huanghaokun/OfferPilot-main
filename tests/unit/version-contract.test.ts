@@ -16,7 +16,6 @@ describe('release version contract', () => {
       resolve(process.cwd(), 'backend/internal/config/version.go'),
       'utf8',
     );
-    const cliSource = readFileSync(resolve(process.cwd(), 'src/index.ts'), 'utf8');
     const goVersion = goVersionSource.match(/(?:const|var)\s+Version\s*=\s*"([^"]+)"/)?.[1];
 
     expect(rootPackage.version).toBe('0.4.1');
@@ -26,7 +25,5 @@ describe('release version contract', () => {
     expect(webLock.version).toBe(rootPackage.version);
     expect(webLock.packages?.['']?.version).toBe(rootPackage.version);
     expect(goVersion).toBe(rootPackage.version);
-    expect(cliSource).toContain("new URL('../package.json', import.meta.url)");
-    expect(cliSource).not.toMatch(/\.version\(['"]\d+\.\d+\.\d+['"]\)/);
   });
 });

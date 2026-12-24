@@ -7,18 +7,13 @@
   },
   "description": "OfferPilot —— 基于 Harness 工程架构的 AI 面试诊断 Agent",
   "scripts": {
-    "start": "tsx src/index.ts start",
-    "diagnose": "tsx src/index.ts diagnose",
-    "build-kb": "tsx src/index.ts build-kb",
-    "embed": "tsx src/index.ts embed",
     "serve": "cd backend && go run ./cmd/offerpilot-api",
-    "serve:legacy": "tsx src/server.ts",
-    "build": "npm run build:legacy && npm run build:go",
-    "build:legacy": "tsc",
+    "serve:mcp": "cd backend && go run ./cmd/offerpilot-mcp",
+    "build": "npm run build:go",
     "build:go": "cd backend && go build ./...",
     "test:go": "cd backend && go test ./...",
-    "test": "vitest",
-    "test:e2e": "vitest run tests/e2e"
+    "eval:go": "cd backend && go run ./cmd/offerpilot-eval",
+    "test": "vitest"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.52.0",

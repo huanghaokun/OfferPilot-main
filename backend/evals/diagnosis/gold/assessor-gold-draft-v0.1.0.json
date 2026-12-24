@@ -1,0 +1,43 @@
+{
+  "schemaVersion": "1.0.0",
+  "goldVersion": "assessor-gold-v0.1.0-draft",
+  "corpusVersion": "offerpilot-resume-v1.0.0",
+  "status": "draft",
+  "minimumReviewers": 2,
+  "selectionPolicy": "30 diagnosis cases from development and validation only: 10 technical, 8 project, 6 system-design, and 6 bad-answer cases; selected to cover strong, partial, incorrect, off-topic, and insufficient outcomes. Held-out test cases are excluded.",
+  "cases": [
+    { "caseId": "tech-001", "rubricKind": "technical", "reviewers": [] },
+    { "caseId": "tech-002", "rubricKind": "technical", "reviewers": [] },
+    { "caseId": "tech-003", "rubricKind": "technical", "reviewers": [] },
+    { "caseId": "tech-005", "rubricKind": "technical", "reviewers": [] },
+    { "caseId": "tech-006", "rubricKind": "technical", "reviewers": [] },
+    { "caseId": "tech-008", "rubricKind": "technical", "reviewers": [] },
+    { "caseId": "tech-010", "rubricKind": "technical", "reviewers": [] },
+    { "caseId": "tech-015", "rubricKind": "technical", "reviewers": [] },
+    { "caseId": "tech-016", "rubricKind": "technical", "reviewers": [] },
+    { "caseId": "tech-017", "rubricKind": "technical", "reviewers": [] },
+
+    { "caseId": "project-001", "rubricKind": "project", "reviewers": [] },
+    { "caseId": "project-002", "rubricKind": "project", "reviewers": [] },
+    { "caseId": "project-004", "rubricKind": "project", "reviewers": [] },
+    { "caseId": "project-005", "rubricKind": "project", "reviewers": [] },
+    { "caseId": "project-006", "rubricKind": "project", "reviewers": [] },
+    { "caseId": "project-011", "rubricKind": "project", "reviewers": [] },
+    { "caseId": "project-012", "rubricKind": "project", "reviewers": [] },
+    { "caseId": "project-013", "rubricKind": "project", "reviewers": [] },
+
+    { "caseId": "system-001", "rubricKind": "system_design", "reviewers": [] },
+    { "caseId": "system-002", "rubricKind": "system_design", "reviewers": [] },
+    { "caseId": "system-003", "rubricKind": "system_design", "reviewers": [] },
+    { "caseId": "system-004", "rubricKind": "system_design", "reviewers": [] },
+    { "caseId": "system-005", "rubricKind": "system_design", "reviewers": [] },
+    { "caseId": "system-008", "rubricKind": "system_design", "reviewers": [] },
+
+    { "caseId": "bad-answer-001", "rubricKind": "bad_answer", "reviewers": [] },
+    { "caseId": "bad-answer-002", "rubricKind": "bad_answer", "reviewers": [] },
+    { "caseId": "bad-answer-003", "rubricKind": "bad_answer", "reviewers": [] },
+    { "caseId": "bad-answer-004", "rubricKind": "bad_answer", "reviewers": [] },
+    { "caseId": "bad-answer-005", "rubricKind": "bad_answer", "reviewers": [] },
+    { "caseId": "bad-answer-008", "rubricKind": "bad_answer", "reviewers": [] }
+  ]
+}

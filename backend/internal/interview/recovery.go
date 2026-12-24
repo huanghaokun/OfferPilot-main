@@ -198,3 +198,19 @@ func (s *Service) SessionEvents(ctx context.Context, interviewID string, afterSe
 	}
 	return SessionEventPage{InterviewID: interviewID, Events: summaries, NextSequence: next}, nil
 }
+
+type sessionEventNotifier interface {
+	SubscribeEvents(sessionID string) (<-chan SessionEventSummary, func())
+}
+
+// SubscribeEvents attaches a real-time notification channel if the underlying
+// store supports in-process event brokering (Pull-Push hybrid SSE delivery).
+func (s *Service) SubscribeEvents(interviewID string) (<-chan SessionEventSummary, func()) {
+	if notifier, ok := s.persistence.(sessionEventNotifier); ok {
+		return notifier.SubscribeEvents(interviewID)
+	}
+	if notifier, ok := s.store.(sessionEventNotifier); ok {
+		return notifier.SubscribeEvents(interviewID)
+	}
+	return nil, nil
+}

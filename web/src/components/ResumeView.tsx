@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useRef } from 'react';
-import { Upload, FileText, CheckCircle, AlertTriangle, Star, ArrowRight, File, X, Globe, Type, Link2, Eye, Quote, WandSparkles } from 'lucide-react';
+import { Upload, FileText, CheckCircle, AlertTriangle, Star, ArrowRight, File, X, Type, Eye, Quote, WandSparkles } from 'lucide-react';
 
 interface DiagnosisItem {
   section: string;
@@ -28,7 +28,7 @@ interface ResumeDiagnosisResult {
   agent: string;
 }
 
-type InputMode = 'file' | 'text' | 'url';
+type InputMode = 'file' | 'text';
 
 const ACCEPTED_EXTENSIONS = ['.pdf', '.docx', '.doc', '.md', '.txt', '.tex'];
 const ACCEPT_STRING = ACCEPTED_EXTENSIONS.join(',');
@@ -37,7 +37,6 @@ export function ResumeView() {
   const [content, setContent] = useState('');
   const [fileName, setFileName] = useState<string | null>(null);
   const [inputMode, setInputMode] = useState<InputMode>('file');
-  const [urlInput, setUrlInput] = useState('');
   const [result, setResult] = useState<ResumeDiagnosisResult | null>(null);
   const [pageImages, setPageImages] = useState<string[]>([]);
   const [isAnalyzing, setIsAnalyzing] = useState(false);
@@ -132,31 +131,6 @@ export function ResumeView() {
     await parseFile(file);
   };
 
-  const handleUrlFetch = async () => {
-    if (!urlInput.trim()) return;
-    setIsParsing(true);
-    setParseError(null);
-    try {
-      const res = await fetch('/api/parse-url', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ url: urlInput }),
-      });
-      const data = await res.json() as { text?: string; error?: string | { message?: string } };
-      if (!res.ok || !data.text?.trim()) {
-        const message = typeof data.error === 'string' ? data.error : data.error?.message;
-        throw new Error(message || '网页抓取失败');
-      }
-      setContent(data.text);
-      setFileName(urlInput);
-      setPageImages([]);
-    } catch (err) {
-      setParseError((err as Error).message);
-    } finally {
-      setIsParsing(false);
-    }
-  };
-
   const clearAll = () => {
     setContent('');
     setFileName(null);
@@ -164,7 +138,6 @@ export function ResumeView() {
     setPageImages([]);
     setParseError(null);
     setAnalysisError(null);
-    setUrlInput('');
   };
 
   const diagnosis = result?.diagnosis ?? null;
@@ -194,7 +167,6 @@ export function ResumeView() {
               {([
                 { id: 'file' as const, label: '文件上传', icon: Upload },
                 { id: 'text' as const, label: '粘贴文本', icon: Type },
-                { id: 'url' as const, label: '网页导入', icon: Globe },
               ]).map((tab) => {
                 const Icon = tab.icon;
                 return (
@@ -265,41 +237,12 @@ export function ResumeView() {
             </div>
           )}
 
-          {/* URL input */}
-          {!content && !isParsing && inputMode === 'url' && (
-            <div className="space-y-3">
-              <p className="text-xs text-slate-500">输入个人主页、LinkedIn、GitHub 或在线简历 URL</p>
-              <div className="flex gap-2">
-                <div className="flex-1 flex items-center gap-2 rounded-xl border border-slate-200 bg-surface-muted px-3">
-                  <Link2 size={14} className="text-slate-400 shrink-0" />
-                  <input
-                    type="url"
-                    value={urlInput}
-                    onChange={(e) => setUrlInput(e.target.value)}
-                    onKeyDown={(e) => e.key === 'Enter' && handleUrlFetch()}
-                    placeholder="https://yoursite.com/resume 或 linkedin.com/in/yourname"
-                    className="flex-1 bg-transparent py-3 text-sm text-slate-700 placeholder-slate-400 outline-none"
-                    autoFocus
-                  />
-                </div>
-                <button
-                  onClick={handleUrlFetch}
-                  disabled={!urlInput.trim()}
-                  className="rounded-xl bg-accent px-4 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-accent-dark disabled:opacity-50 transition-all"
-                >
-                  抓取
-                </button>
-              </div>
-              <p className="text-[11px] text-slate-400">会提取网页正文内容用于分析，不会存储任何数据</p>
-            </div>
-          )}
-
           {/* Parsing state */}
           {isParsing && (
             <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-slate-200 bg-surface-muted py-12">
               <div className="h-8 w-8 rounded-full border-[3px] border-accent/30 border-t-accent animate-spin" />
               <p className="text-sm text-slate-500">正在解析...</p>
-              <p className="text-xs text-slate-400">{fileName || urlInput}</p>
+              <p className="text-xs text-slate-400">{fileName}</p>
             </div>
           )}
 

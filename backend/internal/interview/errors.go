@@ -8,13 +8,14 @@ import (
 type ErrorCode string
 
 const (
-	CodeValidation   ErrorCode = "validation"
-	CodeNotFound     ErrorCode = "not_found"
-	CodeConflict     ErrorCode = "conflict"
-	CodeInvalidState ErrorCode = "invalid_state"
-	CodeGrounding    ErrorCode = "grounding"
-	CodeUnavailable  ErrorCode = "service_unavailable"
-	CodeInternal     ErrorCode = "internal"
+	CodeValidation     ErrorCode = "validation"
+	CodeAnswerTooLarge ErrorCode = "answer_too_large"
+	CodeNotFound       ErrorCode = "not_found"
+	CodeConflict       ErrorCode = "conflict"
+	CodeInvalidState   ErrorCode = "invalid_state"
+	CodeGrounding      ErrorCode = "grounding"
+	CodeUnavailable    ErrorCode = "service_unavailable"
+	CodeInternal       ErrorCode = "internal"
 )
 
 var (

@@ -18,14 +18,13 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"offerpilot/backend/internal/assessment"
 	"offerpilot/backend/internal/chat"
 	"offerpilot/backend/internal/interview"
 	"offerpilot/backend/internal/jobmatch"
-	"offerpilot/backend/internal/questionbank"
+	"offerpilot/backend/internal/observability"
 	"offerpilot/backend/internal/resumediagnosis"
 	"offerpilot/backend/internal/session"
-	"offerpilot/backend/internal/speech"
-	"offerpilot/backend/internal/webcrawler"
 )
 
 const chatSystemPrompt = `你是 OfferPilot，一名严谨的 AI Agent / LLM 工程面试教练。基于用户实际提供的问题和材料作答；区分事实、候选人陈述与推断，不编造简历经历。诊断回答时关注原理、个人职责、量化口径、方案取舍和边界条件，并给出可执行改进。`
@@ -36,22 +35,22 @@ type InterviewService interface {
 	Report(context.Context, interview.ReportRequest) (interview.ReportResponse, error)
 }
 
+type AssessmentService interface {
+	Topics(context.Context) ([]assessment.Topic, error)
+	Today(context.Context, assessment.TodayRequest) (assessment.TodayResponse, error)
+	Start(context.Context, assessment.StartRequest) (assessment.StartResponse, error)
+	Answer(context.Context, assessment.AnswerRequest) (assessment.AnswerResponse, error)
+	Review(context.Context, assessment.ReviewRequest) (assessment.ReviewResponse, error)
+	Insights(context.Context, string) (assessment.InsightsResponse, error)
+	Snapshot(context.Context, string) (assessment.SessionView, error)
+	ConfigureSchedule(context.Context, assessment.ConfigureScheduleRequest) (assessment.AutomationView, error)
+	Automation(context.Context, string, string) (assessment.AutomationView, error)
+	RunDailyNow(context.Context, string, string) (assessment.AutomationView, error)
+	AcknowledgeNotification(context.Context, string, string) (assessment.AutomationView, error)
+}
+
 type ChatClient interface {
 	Stream(context.Context, string, []chat.Message, func(chat.Delta) error) (chat.Usage, error)
-}
-
-type SpeechClient interface {
-	Transcribe(context.Context, speech.TranscribeInput) (string, error)
-	Synthesize(context.Context, speech.SynthesizeInput) (speech.Audio, error)
-}
-
-type WebCrawler interface {
-	Crawl(context.Context, webcrawler.Request) (webcrawler.Result, error)
-}
-
-type QuestionBankUpdater interface {
-	Start(questionbank.SyncRequest, string) (questionbank.JobStatus, error)
-	Status() questionbank.JobStatus
 }
 
 type KnowledgeStats interface {
@@ -73,45 +72,41 @@ type Config struct {
 	AllowedOrigins          []string
 	MaxJSONBodyBytes        int64
 	MaxInterviewBytes       int64
-	MaxAudioBodyBytes       int64
 	MaxResumeDiagnosisBytes int64
 	MaxMessageChars         int
-	MaxTTSTextChars         int
-	MaxURLChars             int
 	ReadHeaderTimeout       time.Duration
 	IdleTimeout             time.Duration
 	InterviewRunTimeout     time.Duration
 	KnowledgeEntries        int
 	ModelConfigured         bool
-	SpeechConfigured        bool
 }
 
 type Dependencies struct {
 	Interview           InterviewService
+	Assessment          AssessmentService
 	Chat                ChatClient
-	Speech              SpeechClient
-	Crawler             WebCrawler
-	QuestionBank        QuestionBankUpdater
 	Knowledge           KnowledgeStats
 	Matcher             ResumeMatcher
 	ResumeDiagnostician ResumeDiagnostician
 	Sessions            *session.Store
 	Memory              *session.Memory
+	Observability       *observability.Recorder
+	MCPHandler          http.Handler
 	Logger              *slog.Logger
 }
 
 type Server struct {
 	config              Config
 	interview           InterviewService
+	assessment          AssessmentService
 	chat                ChatClient
-	speech              SpeechClient
-	crawler             WebCrawler
-	questionBank        QuestionBankUpdater
 	knowledge           KnowledgeStats
 	matcher             ResumeMatcher
 	resumeDiagnostician ResumeDiagnostician
 	sessions            *session.Store
 	memory              *session.Memory
+	observability       *observability.Recorder
+	mcpHandler          http.Handler
 	logger              *slog.Logger
 	handler             http.Handler
 }
@@ -133,18 +128,23 @@ func New(config Config, dependencies Dependencies) (*Server, error) {
 	if dependencies.Logger == nil {
 		dependencies.Logger = slog.Default()
 	}
+	if dependencies.Observability == nil {
+		dependencies.Observability = observability.NewRecorder(observability.RecorderOptions{
+			ServiceName: "offerpilot-api",
+		})
+	}
 	server := &Server{
 		config:              config,
 		interview:           dependencies.Interview,
+		assessment:          dependencies.Assessment,
 		chat:                dependencies.Chat,
-		speech:              dependencies.Speech,
-		crawler:             dependencies.Crawler,
-		questionBank:        dependencies.QuestionBank,
 		knowledge:           dependencies.Knowledge,
 		matcher:             dependencies.Matcher,
 		resumeDiagnostician: dependencies.ResumeDiagnostician,
 		sessions:            dependencies.Sessions,
 		memory:              dependencies.Memory,
+		observability:       dependencies.Observability,
+		mcpHandler:          dependencies.MCPHandler,
 		logger:              dependencies.Logger,
 	}
 
@@ -159,17 +159,28 @@ func New(config Config, dependencies Dependencies) (*Server, error) {
 	mux.HandleFunc("POST /api/v1/interview", server.requireAuth(server.handleInterview))
 	mux.HandleFunc("GET /api/v1/interviews/{interviewId}", server.requireAuth(server.handleInterviewSnapshot))
 	mux.HandleFunc("GET /api/v1/interviews/{interviewId}/review", server.requireAuth(server.handleInterviewReview))
+	mux.HandleFunc("GET /api/v1/interviews/{interviewId}/eval-case", server.requireAuth(server.handleInterviewEvalExport))
 	mux.HandleFunc("GET /api/v1/interviews/{interviewId}/events", server.requireAuth(server.handleInterviewEvents))
-	mux.HandleFunc("POST /api/transcribe", server.requireAuth(server.handleTranscribe))
-	mux.HandleFunc("POST /api/tts", server.requireAuth(server.handleTTS))
-	mux.HandleFunc("POST /api/crawl", server.requireAuth(server.handleCrawl))
-	mux.HandleFunc("POST /api/v1/crawl", server.requireAuth(server.handleCrawl))
-	mux.HandleFunc("GET /api/v1/knowledge/sync", server.requireAuth(server.handleQuestionBankStatus))
-	mux.HandleFunc("POST /api/v1/knowledge/sync", server.requireAuth(server.handleQuestionBankSync))
+	mux.HandleFunc("GET /api/v1/interviews/{interviewId}/events/stream", server.requireAuth(server.handleInterviewEventsSSE))
+	mux.HandleFunc("GET /api/v1/assessment/topics", server.requireAuth(server.handleAssessmentTopics))
+	mux.HandleFunc("GET /api/v1/assessment/today", server.requireAuth(server.handleAssessmentToday))
+	mux.HandleFunc("GET /api/v1/assessment/insights", server.requireAuth(server.handleAssessmentInsights))
+	mux.HandleFunc("GET /api/v1/assessment/automation", server.requireAuth(server.handleAssessmentAutomation))
+	mux.HandleFunc("PUT /api/v1/assessment/schedule", server.requireAuth(server.handleAssessmentSchedule))
+	mux.HandleFunc("POST /api/v1/assessment/schedule/run", server.requireAuth(server.handleAssessmentScheduleRun))
+	mux.HandleFunc("POST /api/v1/assessment/notifications/{notificationId}/ack", server.requireAuth(server.handleAssessmentNotificationAck))
+	mux.HandleFunc("POST /api/v1/assessments", server.requireAuth(server.handleAssessmentCreate))
+	mux.HandleFunc("GET /api/v1/assessments/{assessmentId}", server.requireAuth(server.handleAssessmentSnapshot))
+	mux.HandleFunc("POST /api/v1/assessments/{assessmentId}/answers", server.requireAuth(server.handleAssessmentAnswer))
+	mux.HandleFunc("POST /api/v1/assessments/{assessmentId}/questions/{questionId}/reviews", server.requireAuth(server.handleAssessmentReview))
 	mux.HandleFunc("POST /api/match", server.requireAuth(server.handleMatch))
 	mux.HandleFunc("POST /api/v1/match", server.requireAuth(server.handleMatch))
 	mux.HandleFunc("POST /api/resume/diagnose", server.requireAuth(server.handleResumeDiagnosis))
 	mux.HandleFunc("POST /api/v1/resume/diagnose", server.requireAuth(server.handleResumeDiagnosis))
+	mux.HandleFunc("GET /api/v1/observability/traces", server.requireAuth(server.handleObservabilityTraces))
+	if server.mcpHandler != nil {
+		mux.HandleFunc("POST /mcp", server.requireAuth(server.mcpHandler.ServeHTTP))
+	}
 	server.handler = server.withMiddleware(mux)
 	return server, nil
 }
@@ -195,20 +206,11 @@ func withDefaults(config Config) Config {
 	if config.MaxInterviewBytes <= 0 {
 		config.MaxInterviewBytes = 2 << 20
 	}
-	if config.MaxAudioBodyBytes <= 0 {
-		config.MaxAudioBodyBytes = 25 << 20
-	}
 	if config.MaxResumeDiagnosisBytes <= 0 {
 		config.MaxResumeDiagnosisBytes = 12 << 20
 	}
 	if config.MaxMessageChars <= 0 {
 		config.MaxMessageChars = 20000
-	}
-	if config.MaxTTSTextChars <= 0 {
-		config.MaxTTSTextChars = 5000
-	}
-	if config.MaxURLChars <= 0 {
-		config.MaxURLChars = 4096
 	}
 	if config.ReadHeaderTimeout <= 0 {
 		config.ReadHeaderTimeout = 5 * time.Second
@@ -231,7 +233,14 @@ func (s *Server) withMiddleware(next http.Handler) http.Handler {
 		if requestID == "" {
 			requestID = randomID()
 		}
+		tc, ok := observability.ParseTraceparent(request.Header.Get(observability.TraceparentHeader))
+		if !ok {
+			tc = observability.NewTraceContext()
+		}
+		request = request.WithContext(observability.WithTraceContext(request.Context(), tc))
 		response.Header().Set("X-Request-ID", requestID)
+		response.Header().Set("X-Trace-ID", tc.TraceID)
+		response.Header().Set(observability.TraceparentHeader, tc.Traceparent())
 		response.Header().Set("X-Content-Type-Options", "nosniff")
 		response.Header().Set("Referrer-Policy", "no-referrer")
 
@@ -244,23 +253,45 @@ func (s *Server) withMiddleware(next http.Handler) http.Handler {
 			response.Header().Set("Access-Control-Allow-Origin", origin)
 			response.Header().Add("Vary", "Origin")
 		}
-		response.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-		response.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-File-Name, X-Request-ID")
+		response.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS")
+		response.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-File-Name, X-Request-ID, traceparent, Last-Event-ID")
 		if request.Method == http.MethodOptions {
 			response.WriteHeader(http.StatusNoContent)
 			return
 		}
 
-		started := time.Now()
+		started := time.Now().UTC()
 		status := &statusRecorder{ResponseWriter: response, status: http.StatusOK}
 		defer func() {
 			if recovered := recover(); recovered != nil {
-				s.logger.Error("http panic", "request_id", requestID, "method", request.Method, "path", request.URL.Path)
+				s.logger.Error("http panic", "request_id", requestID, "trace_id", tc.TraceID, "span_id", tc.SpanID, "method", request.Method, "path", request.URL.Path)
 				if !status.wroteHeader {
 					writeAPIError(status, http.StatusInternalServerError, "internal", "Internal server error", true, "")
 				}
 			}
-			s.logger.Info("http request", "request_id", requestID, "method", request.Method, "path", request.URL.Path, "status", status.status, "duration_ms", time.Since(started).Milliseconds())
+			finished := time.Now().UTC()
+			spanStatus := "ok"
+			if status.status >= 500 {
+				spanStatus = "error"
+			}
+			s.observability.Record(observability.SpanRecord{
+				TraceID:      tc.TraceID,
+				SpanID:       tc.SpanID,
+				ParentSpanID: tc.ParentSpanID,
+				Name:         fmt.Sprintf("%s %s", request.Method, request.URL.Path),
+				Kind:         "server",
+				Status:       spanStatus,
+				StartTime:    started,
+				EndTime:      finished,
+				DurationMS:   finished.Sub(started).Milliseconds(),
+				Attributes: map[string]string{
+					"http.method":      request.Method,
+					"http.path":        request.URL.Path,
+					"http.status_code": fmt.Sprintf("%d", status.status),
+					"request.id":       requestID,
+				},
+			})
+			s.logger.Info("http request", "request_id", requestID, "trace_id", tc.TraceID, "span_id", tc.SpanID, "method", request.Method, "path", request.URL.Path, "status", status.status, "duration_ms", finished.Sub(started).Milliseconds())
 		}()
 		next.ServeHTTP(status, request)
 	})
@@ -340,11 +371,9 @@ func (s *Server) healthPayload(status string) map[string]any {
 		"readiness":                     harnessState,
 		"harness":                       harnessState,
 		"modelConfigured":               s.config.ModelConfigured,
-		"speechConfigured":              s.config.SpeechConfigured,
-		"crawlerConfigured":             s.crawler != nil,
-		"questionBankSyncConfigured":    s.questionBank != nil,
 		"matcherConfigured":             s.matcher != nil,
 		"resumeDiagnosticianConfigured": s.resumeDiagnostician != nil,
+		"mcpConfigured":                 s.mcpHandler != nil,
 		"knowledgeEntries":              knowledgeEntries,
 	}
 }
@@ -427,73 +456,6 @@ func (s *Server) handleChat(response http.ResponseWriter, request *http.Request)
 		stream.send(map[string]any{"type": "done", "usage": usage})
 	}
 	stream.done()
-}
-
-func (s *Server) handleTranscribe(response http.ResponseWriter, request *http.Request) {
-	if s.speech == nil {
-		writeJSON(response, http.StatusServiceUnavailable, map[string]any{
-			"error": "语音识别服务尚未配置，请联系管理员", "retryable": false,
-		})
-		return
-	}
-	audio, err := readBody(response, request, s.config.MaxAudioBodyBytes)
-	if err != nil {
-		writeLegacyReadError(response, err)
-		return
-	}
-	if len(audio) == 0 {
-		writeLegacyError(response, http.StatusBadRequest, "audio body is required")
-		return
-	}
-	text, err := s.speech.Transcribe(request.Context(), speech.TranscribeInput{
-		Audio: audio, FileName: request.Header.Get("X-File-Name"), ContentType: request.Header.Get("Content-Type"),
-	})
-	if err != nil {
-		s.logger.Warn("transcribe failed", "error", err.Error())
-		if request.Context().Err() != nil {
-			return
-		}
-		failure := speech.ClassifyTranscriptionError(err)
-		writeJSON(response, failure.Status, map[string]any{
-			"error": failure.Message, "retryable": failure.Retryable,
-		})
-		return
-	}
-	writeJSON(response, http.StatusOK, map[string]string{"text": text})
-}
-
-func (s *Server) handleTTS(response http.ResponseWriter, request *http.Request) {
-	if s.speech == nil {
-		writeLegacyError(response, http.StatusServiceUnavailable, "Speech model is not configured")
-		return
-	}
-	var input struct {
-		Text   string `json:"text"`
-		Voice  string `json:"voice"`
-		Format string `json:"format"`
-	}
-	if err := readJSON(response, request, s.config.MaxJSONBodyBytes, &input); err != nil {
-		writeLegacyReadError(response, err)
-		return
-	}
-	if strings.TrimSpace(input.Text) == "" {
-		writeLegacyError(response, http.StatusBadRequest, "text is required")
-		return
-	}
-	if utf8.RuneCountInString(input.Text) > s.config.MaxTTSTextChars {
-		writeLegacyError(response, http.StatusRequestEntityTooLarge, fmt.Sprintf("text exceeds %d characters", s.config.MaxTTSTextChars))
-		return
-	}
-	audio, err := s.speech.Synthesize(request.Context(), speech.SynthesizeInput{Text: input.Text, Voice: input.Voice, Format: input.Format})
-	if err != nil {
-		s.logger.Warn("tts failed", "error", err.Error())
-		writeLegacyError(response, http.StatusBadGateway, err.Error())
-		return
-	}
-	response.Header().Set("Content-Type", audio.ContentType)
-	response.Header().Set("Cache-Control", "no-store")
-	response.WriteHeader(http.StatusOK)
-	_, _ = response.Write(audio.Data)
 }
 
 type bodyTooLargeError struct{ limit int64 }
@@ -623,23 +585,55 @@ func (w *sseWriter) start() {
 	w.response.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.response.Header().Set("Cache-Control", "no-cache")
 	w.response.Header().Set("Connection", "keep-alive")
+	w.response.Header().Set("X-Accel-Buffering", "no")
 	w.response.WriteHeader(http.StatusOK)
 	if w.flusher != nil {
 		w.flusher.Flush()
 	}
 }
 
-func (w *sseWriter) send(event any) {
+func (w *sseWriter) retry(delayMS int) {
+	if delayMS <= 0 {
+		return
+	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	data, err := json.Marshal(event)
+	_, _ = fmt.Fprintf(w.response, "retry: %d\n\n", delayMS)
+	if w.flusher != nil {
+		w.flusher.Flush()
+	}
+}
+
+func (w *sseWriter) comment(text string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	_, _ = fmt.Fprintf(w.response, ": %s\n\n", text)
+	if w.flusher != nil {
+		w.flusher.Flush()
+	}
+}
+
+func (w *sseWriter) sendEvent(id, eventName string, payload any) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	data, err := json.Marshal(payload)
 	if err != nil {
 		return
+	}
+	if id != "" {
+		_, _ = fmt.Fprintf(w.response, "id: %s\n", id)
+	}
+	if eventName != "" {
+		_, _ = fmt.Fprintf(w.response, "event: %s\n", eventName)
 	}
 	_, _ = fmt.Fprintf(w.response, "data: %s\n\n", data)
 	if w.flusher != nil {
 		w.flusher.Flush()
 	}
+}
+
+func (w *sseWriter) send(event any) {
+	w.sendEvent("", "", event)
 }
 
 func (w *sseWriter) done() {

@@ -56,14 +56,8 @@ jobs:
       - name: Audit dependencies
         run: npm audit --audit-level=high --registry=https://registry.npmjs.org
 
-      - name: Type check
-        run: npx tsc --noEmit
-
       - name: Unit tests
         run: npx vitest run tests/unit
-
-      - name: E2E tests
-        run: npx vitest run tests/e2e
 
   go:
     runs-on: ubuntu-latest

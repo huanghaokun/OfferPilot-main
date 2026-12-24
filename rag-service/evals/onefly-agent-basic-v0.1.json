@@ -1,0 +1,51 @@
+[
+  {
+    "id": "OF-001",
+    "query": "从工程角度如何定义 Agent？",
+    "relevant_headings": ["一个更可用的定义"],
+    "required_keywords": ["目标", "状态", "工具"]
+  },
+  {
+    "id": "OF-002",
+    "query": "Agent 由 LLM、Context 和 Tools 哪些部分组成？",
+    "relevant_headings": ["一个值得记住的公式"],
+    "required_keywords": ["LLM", "Context", "Tools"]
+  },
+  {
+    "id": "OF-003",
+    "query": "Agent 的最小执行闭环包含哪些步骤？",
+    "relevant_headings": ["Agent 的最小闭环"],
+    "required_keywords": ["上下文", "工具", "状态"]
+  },
+  {
+    "id": "OF-004",
+    "query": "普通 LLM 应用和 Agent 有什么区别？",
+    "relevant_headings": ["Agent 和普通 LLM App 的区别"],
+    "required_keywords": ["一次性", "持续执行"]
+  },
+  {
+    "id": "OF-005",
+    "query": "一个 Agent 系统通常有哪些模块？",
+    "relevant_headings": ["Agent 通常包含什么"],
+    "required_keywords": ["State", "Tools", "Planner"]
+  },
+  {
+    "id": "OF-006",
+    "query": "为什么只会调用工具的模型不一定是完整 Agent？",
+    "relevant_headings": ["一个容易踩的坑"],
+    "required_keywords": ["状态", "闭环", "结束条件"]
+  },
+  {
+    "id": "OF-007",
+    "query": "判断一个系统是不是 Agent 应该看哪三件事？",
+    "relevant_headings": ["先记住这句话"],
+    "required_keywords": ["目标", "中间状态", "闭环"]
+  },
+  {
+    "id": "OF-008",
+    "query": "Agent 的本质为什么是执行而不只是聊天？",
+    "relevant_headings": ["小结"],
+    "required_keywords": ["执行", "外部环境", "决策"]
+  }
+]
+

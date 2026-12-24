@@ -3,6 +3,8 @@ dist/
 data/
 uploads/
 .env
+**/.env
+**/.env.local
 runtime/
 .packs/
 .pack.conf
@@ -12,6 +14,11 @@ web/node_modules/
 web/tsconfig.tsbuildinfo
 assets/*.wav
 .runlogs/
+
+# local personal resume & interview prep notes (keep local, do not push)
+resume-*.html
+docs/resume-study-guide.md
+面试.md
 
 # local-dev skill (contains credentials, not for git)
 .claude/skills/local-dev/

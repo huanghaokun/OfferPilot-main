@@ -116,6 +116,9 @@ func (c *Client) ChatJSON(ctx context.Context, messages []Message, out any) erro
 	if err != nil {
 		return err
 	}
+	if c.config.resolvedResponseFormatMode() == ResponseFormatJSONObject {
+		return c.chatJSONObject(ctx, ensureJSONInstruction(messages, schema), out)
+	}
 
 	content, err := c.complete(ctx, messages, strictResponseFormat(schema))
 	if err != nil && schemaUnsupported(err) {
@@ -161,6 +164,28 @@ func (c *Client) ChatJSON(ctx context.Context, messages []Message, out any) erro
 	}
 }
 
+func (c *Client) chatJSONObject(ctx context.Context, messages []Message, out any) error {
+	format := map[string]any{"type": ResponseFormatJSONObject}
+	content, err := c.complete(ctx, messages, format)
+	if err != nil {
+		return err
+	}
+	if decodeErr := DecodeJSON(content, out); decodeErr != nil {
+		repair := appendCopy(messages,
+			Message{Role: RoleAssistant, Content: compactForPrompt(content, 12000)},
+			Message{Role: RoleUser, Content: "Return the same answer again as one complete valid JSON object matching the supplied schema. Do not use Markdown fences or add commentary. Fix this validation error: " + decodeErr.Error()},
+		)
+		repaired, repairErr := c.complete(ctx, repair, format)
+		if repairErr != nil {
+			return fmt.Errorf("llm: repair json_object response: %w", repairErr)
+		}
+		if finalErr := DecodeJSON(repaired, out); finalErr != nil {
+			return fmt.Errorf("llm: invalid json_object response after one repair: %w", finalErr)
+		}
+	}
+	return nil
+}
+
 // ChatJSONWithImages is ChatJSON with images attached to the final user
 // message using the OpenAI-compatible image_url content-part contract.
 func (c *Client) ChatJSONWithImages(ctx context.Context, messages []Message, images []ImageInput, out any) error {
@@ -175,6 +200,13 @@ func (c *Client) ChatJSONWithImages(ctx context.Context, messages []Message, ima
 		return err
 	}
 	wireMessages := multimodalMessages(messages, images)
+	if c.config.resolvedResponseFormatMode() == ResponseFormatJSONObject {
+		encodedSchema, _ := json.Marshal(schema)
+		wireMessages = appendCompletionCopy(wireMessages, completionMessage{
+			Role: RoleUser, Content: "Return exactly one JSON object matching this JSON Schema, with no Markdown or commentary:\n" + string(encodedSchema),
+		})
+		return c.chatJSONObjectWithImages(ctx, wireMessages, out)
+	}
 	content, err := c.completeMessages(ctx, wireMessages, strictResponseFormat(schema))
 	if err != nil && schemaUnsupported(err) {
 		encodedSchema, _ := json.Marshal(schema)
@@ -220,6 +252,28 @@ func (c *Client) ChatJSONWithImages(ctx context.Context, messages []Message, ima
 		}
 		return nil
 	}
+}
+
+func (c *Client) chatJSONObjectWithImages(ctx context.Context, messages []completionMessage, out any) error {
+	format := map[string]any{"type": ResponseFormatJSONObject}
+	content, err := c.completeMessages(ctx, messages, format)
+	if err != nil {
+		return err
+	}
+	if decodeErr := DecodeJSON(content, out); decodeErr != nil {
+		repair := appendCompletionCopy(messages,
+			completionMessage{Role: RoleAssistant, Content: compactForPrompt(content, 12000)},
+			completionMessage{Role: RoleUser, Content: "Return the same answer again as one complete valid JSON object matching the supplied schema. Do not use Markdown fences or add commentary. Fix this validation error: " + decodeErr.Error()},
+		)
+		repaired, repairErr := c.completeMessages(ctx, repair, format)
+		if repairErr != nil {
+			return fmt.Errorf("llm: repair multimodal json_object response: %w", repairErr)
+		}
+		if finalErr := DecodeJSON(repaired, out); finalErr != nil {
+			return fmt.Errorf("llm: invalid multimodal json_object response after one repair: %w", finalErr)
+		}
+	}
+	return nil
 }
 
 func strictResponseFormat(schema map[string]any) map[string]any {

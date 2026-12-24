@@ -18,8 +18,6 @@ interface ModelItem {
 
 interface ConfigData {
   text: ModelItem[];
-  tts: ModelItem[];
-  multimodal: ModelItem[];
   envVars: Record<string, string>;
 }
 
@@ -30,9 +28,7 @@ interface Props {
 }
 
 const GROUP_LABELS: Record<string, { label: string; desc: string }> = {
-  text: { label: '文本模型', desc: '面试诊断、简历分析使用' },
-  tts: { label: 'TTS 语音合成', desc: '模拟面试语音播报' },
-  multimodal: { label: '语音识别 / 多模态', desc: '录音转写使用' },
+  text: { label: '文本模型', desc: '面试诊断、模拟面试、JD 匹配与简历分析使用' },
 };
 
 export function ConfigModal({ open, onClose, onSaved }: Props) {
@@ -87,8 +83,8 @@ export function ConfigModal({ open, onClose, onSaved }: Props) {
     setValues((prev) => ({ ...prev, [key]: val }));
   };
 
-  const groups = ['text', 'tts', 'multimodal'] as const;
-  const currentModels = config?.[activeTab as keyof Pick<ConfigData, 'text' | 'tts' | 'multimodal'>] ?? [];
+  const groups = ['text'] as const;
+  const currentModels = config?.text ?? [];
   const currentMeta = GROUP_LABELS[activeTab];
 
   const getModelEnvKeys = (item: ModelItem): { key: string; label: string; isSecret: boolean }[] => {

@@ -239,6 +239,15 @@ func (s *SQLiteStore) CommitAnswer(ctx context.Context, spec AnswerCommitSpec) e
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("interview persistence: commit answer: %w", err)
 	}
+	if s.broker != nil {
+		s.broker.Publish(spec.Session.ID, SessionEventSummary{
+			EventID:   spec.Event.EventID,
+			Sequence:  sequence,
+			CommandID: spec.CommandID,
+			Type:      spec.Event.Type,
+			CreatedAt: sqliteTime(now.UnixMilli()),
+		})
+	}
 	return nil
 }
 
@@ -360,10 +369,20 @@ func (s *SQLiteStore) AppendSessionEvent(ctx context.Context, spec SessionEventS
 	if err = tx.Commit(); err != nil {
 		return SessionEvent{}, false, fmt.Errorf("interview persistence: commit event append: %w", err)
 	}
-	return SessionEvent{
+	createdEvent := SessionEvent{
 		EventID: spec.EventID, SessionID: spec.SessionID, Sequence: sequence,
 		CommandID: spec.CommandID, Type: spec.Type, Payload: cloneRawJSON(payload), CreatedAt: sqliteTime(now.UnixMilli()),
-	}, true, nil
+	}
+	if s.broker != nil {
+		s.broker.Publish(spec.SessionID, SessionEventSummary{
+			EventID:   createdEvent.EventID,
+			Sequence:  createdEvent.Sequence,
+			CommandID: createdEvent.CommandID,
+			Type:      createdEvent.Type,
+			CreatedAt: createdEvent.CreatedAt,
+		})
+	}
+	return createdEvent, true, nil
 }
 
 func (s *SQLiteStore) ListSessionEvents(ctx context.Context, sessionID string, afterSequence int64, limit int) ([]SessionEvent, error) {

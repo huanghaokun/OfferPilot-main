@@ -15,7 +15,8 @@ import (
 const sqliteBusyTimeout = 5 * time.Second
 
 type SQLiteStore struct {
-	db *sql.DB
+	db     *sql.DB
+	broker *EventBroker
 }
 
 // OpenSQLiteStore opens a SQLite database, configures it for server use, and
@@ -59,11 +60,20 @@ func NewSQLiteStore(db *sql.DB) (*SQLiteStore, error) {
 		}
 	}
 
-	store := &SQLiteStore{db: db}
+	store := &SQLiteStore{db: db, broker: NewEventBroker()}
 	if err := store.migrate(ctx); err != nil {
 		return nil, err
 	}
 	return store, nil
+}
+
+// SubscribeEvents registers a live notification channel for newly committed
+// session events on this SQLite store.
+func (s *SQLiteStore) SubscribeEvents(sessionID string) (<-chan SessionEventSummary, func()) {
+	if s == nil || s.broker == nil {
+		return nil, func() {}
+	}
+	return s.broker.Subscribe(sessionID)
 }
 
 func (s *SQLiteStore) Close() error {

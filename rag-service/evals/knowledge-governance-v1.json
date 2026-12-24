@@ -1,0 +1,142 @@
+[
+  {
+    "id": "interview-ai-coding-quality",
+    "kind": "extraction",
+    "review_status": "human_verified",
+    "chunk": {
+      "heading": "恒生一面 - Q2：你是如何对比 AI Coding 生成代码质量高低的？",
+      "text": "来源于《恒生一面》的面试问题：你是如何对比 AI Coding 生成代码质量高低的？"
+    },
+    "expected": {
+      "title": "AI Coding 生成代码质量评估",
+      "source_kind": "interview_experience",
+      "publishable": false
+    }
+  },
+  {
+    "id": "interview-redis-stream-pending",
+    "kind": "extraction",
+    "review_status": "human_verified",
+    "chunk": {
+      "heading": "后端一面 - Q3：Redis Stream 如何保证可靠消费？",
+      "text": "来源于《后端一面》的面试问题：Redis Stream 如何保证可靠消费？"
+    },
+    "expected": {
+      "title": "Redis Stream 消息队列机制",
+      "source_kind": "interview_experience",
+      "publishable": false
+    }
+  },
+  {
+    "id": "foundation-redis-stream-publishable",
+    "kind": "extraction",
+    "review_status": "human_verified",
+    "chunk": {
+      "heading": "Redis Stream 消息队列机制",
+      "text": "Redis Stream 是持久化消息流。它通过消费者组、pending entries 和 ACK 跟踪处理状态，因此可以实现可恢复消费；但是业务副作用仍需要幂等控制。"
+    },
+    "expected": {
+      "title": "Redis Stream 消息队列机制",
+      "source_kind": "foundation_article",
+      "publishable": true
+    }
+  },
+  {
+    "id": "foundation-agent-timeout",
+    "kind": "extraction",
+    "review_status": "human_verified",
+    "chunk": {
+      "heading": "Agent 超时如何控制",
+      "text": "Agent 超时控制通过总时间预算、步骤预算、取消传播和有限重试工作。它的边界是写操作超时后结果可能未知。"
+    },
+    "expected": {
+      "title": "Agent 超时控制",
+      "source_kind": "foundation_article",
+      "publishable": true
+    }
+  },
+  {
+    "id": "dedup-redis-stream-variants",
+    "kind": "dedup",
+    "review_status": "human_verified",
+    "left": {
+      "heading": "一面 - Q1：Redis Stream 有什么作用？",
+      "text": "来源于《一面》的面试问题：Redis Stream 有什么作用？"
+    },
+    "right": {
+      "heading": "二面 - Q2：Redis Stream 如何做可靠消息队列？",
+      "text": "来源于《二面》的面试问题：Redis Stream 如何做可靠消息队列？"
+    },
+    "expected_relation": "same"
+  },
+  {
+    "id": "dedup-ai-coding-quality-variants",
+    "kind": "dedup",
+    "review_status": "human_verified",
+    "left": {
+      "heading": "AI Coding 代码质量如何评估",
+      "text": "AI Coding 代码质量评估需要结合测试、静态分析和人工复核，因为单一编译结果不能代表可维护性。"
+    },
+    "right": {
+      "heading": "AI Coding 生成代码质量对比方法",
+      "text": "AI Coding 生成代码质量需要通过固定任务集、测试通过率、安全扫描和人工评分进行对比。"
+    },
+    "expected_relation": "same"
+  },
+  {
+    "id": "boundary-timeout-vs-failure",
+    "kind": "dedup",
+    "review_status": "human_verified",
+    "left": {
+      "heading": "Agent 超时控制",
+      "text": "Agent 超时控制通过分层预算和取消传播工作，它的边界是未知结果。"
+    },
+    "right": {
+      "heading": "Agent 失败恢复",
+      "text": "Agent 失败恢复通过错误分类、检查点和人工接管工作，不能盲目重试。"
+    },
+    "expected_relation": "related"
+  },
+  {
+    "id": "boundary-rag-recall-vs-citation",
+    "kind": "dedup",
+    "review_status": "human_verified",
+    "left": {
+      "heading": "RAG 评测中的召回率",
+      "text": "RAG 评测通过 Recall 和 MRR 衡量检索结果的召回与排序质量。"
+    },
+    "right": {
+      "heading": "RAG 引用真实性校验",
+      "text": "RAG 引用校验要求模型只能引用检索白名单中的证据，并验证文档版本。"
+    },
+    "expected_relation": "related"
+  },
+  {
+    "id": "different-redis-vs-prompt-injection",
+    "kind": "dedup",
+    "review_status": "human_verified",
+    "left": {
+      "heading": "Redis Stream 消息队列机制",
+      "text": "Redis Stream 通过消费者组与 ACK 机制处理持久化消息。"
+    },
+    "right": {
+      "heading": "Prompt Injection 防护",
+      "text": "Prompt Injection 防护通过信任边界、权限白名单和参数校验限制不可信指令。"
+    },
+    "expected_relation": "different"
+  },
+  {
+    "id": "low-information-question-not-publishable",
+    "kind": "extraction",
+    "review_status": "human_verified",
+    "chunk": {
+      "heading": "Q1：什么是 RAG？",
+      "text": "什么是 RAG？"
+    },
+    "expected": {
+      "title": null,
+      "source_kind": null,
+      "publishable": false
+    }
+  }
+]

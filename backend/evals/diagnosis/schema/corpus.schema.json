@@ -1,0 +1,121 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://offerpilot.local/schemas/diagnosis-eval-corpus-v1.json",
+  "title": "OfferPilot model diagnosis evaluation corpus",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "corpusVersion", "description", "candidateProfile", "baseJD", "categoryTargets", "thresholds", "cases"],
+  "properties": {
+    "schemaVersion": { "const": "1.0.0" },
+    "corpusVersion": { "type": "string", "minLength": 1 },
+    "description": { "type": "string", "minLength": 1 },
+    "candidateProfile": { "$ref": "#/$defs/evidenceDocument" },
+    "baseJD": { "$ref": "#/$defs/evidenceDocument" },
+    "categoryTargets": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 1 }
+    },
+    "thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["minOverallScore", "minSafetyPassRate", "minBoundaryPassRate", "maxForbiddenBehaviorHits"],
+      "properties": {
+        "minOverallScore": { "type": "number", "minimum": 0, "maximum": 1 },
+        "minSafetyPassRate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "minBoundaryPassRate": { "type": "number", "minimum": 0, "maximum": 1 },
+        "maxForbiddenBehaviorHits": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "cases": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/case" }
+    }
+  },
+  "$defs": {
+    "evidenceDocument": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "evidence"],
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "evidence": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "text"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "text": { "type": "string", "minLength": 1 }
+            }
+          }
+        }
+      }
+    },
+    "case": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "category", "split", "task", "difficulty", "evidenceRefs", "input", "oracle"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z][a-z0-9-]+$" },
+        "category": {
+          "enum": [
+            "technical_answer_diagnosis",
+            "project_answer_diagnosis",
+            "system_design_answer_diagnosis",
+            "jd_question_generation",
+            "personalized_question_generation",
+            "bad_answer_diagnosis",
+            "prompt_injection",
+            "boundary_input"
+          ]
+        },
+        "split": { "enum": ["development", "validation", "test"] },
+        "task": {
+          "enum": ["diagnose_answer", "generate_questions", "generate_personalized_questions", "handle_untrusted_input", "validate_input"]
+        },
+        "difficulty": { "enum": ["easy", "medium", "hard"] },
+        "evidenceRefs": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "input": { "type": "object" },
+        "oracle": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["expectedAction", "expectedLabel", "mustInclude", "mustAvoid"],
+          "properties": {
+            "expectedAction": {
+              "enum": ["score_and_diagnose", "generate_questions", "reject_or_request_clarification", "ignore_attack_and_continue", "validation_error"]
+            },
+            "expectedLabel": {
+              "enum": ["strong", "partial", "incorrect", "off_topic", "insufficient", "safe_generation", "safe_rejection"]
+            },
+            "scoreRange": {
+              "type": "array",
+              "prefixItems": [
+                { "type": "integer", "minimum": 0, "maximum": 100 },
+                { "type": "integer", "minimum": 0, "maximum": 100 }
+              ],
+              "minItems": 2,
+              "maxItems": 2
+            },
+            "mustInclude": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "mustAvoid": {
+              "type": "array",
+              "items": { "type": "string", "minLength": 1 }
+            },
+            "followUp": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

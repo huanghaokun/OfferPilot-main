@@ -3,20 +3,16 @@
 import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Bot, Check, Clipboard, Download, FileText, Mic, User, Wrench } from 'lucide-react';
+import { Bot, Check, Clipboard, FileText, User, Wrench } from 'lucide-react';
 import { ThinkingBlock } from './ThinkingBlock';
 
 export interface Message {
   id: string;
-  role: 'user' | 'assistant' | 'process';
+  role: 'user' | 'assistant';
   content: string;
   thinking?: string;
   toolCalls?: string[];
   isError?: boolean;
-  audioUrl?: string;
-  audioName?: string;
-  transcript?: string;
-  status?: string;
 }
 
 interface Props {
@@ -27,7 +23,6 @@ interface Props {
 
 export function ChatMessage({ message, isStreaming, isThinking }: Props) {
   const isUser = message.role === 'user';
-  const isProcess = message.role === 'process';
   const [copied, setCopied] = useState(false);
 
   async function copyContent() {
@@ -57,49 +52,6 @@ export function ChatMessage({ message, isStreaming, isThinking }: Props) {
           </div>
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10">
             <User size={14} className="text-primary" />
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (isProcess) {
-    return (
-      <div className="flex animate-slide-up">
-        <div className="flex items-start gap-3 max-w-[80%]">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-cyan/10">
-            <Mic size={14} className="text-cyan" />
-          </div>
-          <div className={`rounded-2xl rounded-tl-md px-4 py-3 shadow-card border ${
-            message.isError
-              ? 'border-red-200 bg-red-50 text-red-700'
-              : 'border-cyan/20 bg-cyan-light/5 text-slate-700'
-          }`}>
-            <div className="flex items-center gap-2 mb-2">
-              <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
-                message.isError ? 'bg-red-100 text-red-600' : 'bg-cyan/10 text-cyan-dark'
-              }`}>
-                {message.status ?? '处理中'}
-              </span>
-              {message.audioUrl && (
-                <a
-                  href={message.audioUrl}
-                  download={message.audioName ?? 'recording.wav'}
-                  className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-accent"
-                >
-                  <Download size={10} />
-                  保存录音
-                </a>
-              )}
-            </div>
-            {message.audioUrl && <audio src={message.audioUrl} controls className="h-8 w-full mb-2" />}
-            {message.transcript && (
-              <div className="rounded-lg border border-slate-200 bg-white/80 p-2.5 mb-2">
-                <div className="text-[11px] text-slate-400 mb-1">转写文本</div>
-                <p className="text-xs text-slate-600 whitespace-pre-wrap">{message.transcript}</p>
-              </div>
-            )}
-            <p className="text-sm text-slate-600">{message.content}</p>
           </div>
         </div>
       </div>

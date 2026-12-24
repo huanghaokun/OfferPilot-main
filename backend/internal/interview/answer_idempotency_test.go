@@ -24,6 +24,21 @@ func TestAnswerRequiresClientAnswerID(t *testing.T) {
 	}
 }
 
+func TestAnswerRejectsOversizedTextBeforeSessionLookup(t *testing.T) {
+	request := AnswerRequest{
+		Action: ActionAnswer, InterviewID: "missing-interview", QuestionID: "question-1", ClientAnswerID: "answer-1",
+		Answer: AnswerPayload{Text: strings.Repeat("界", MaxAnswerTextCharacters+1), InputMode: InputModeText},
+	}
+	err := validateAnswer(request)
+	if !IsCode(err, CodeAnswerTooLarge) {
+		t.Fatalf("validateAnswer() error = %v, want %s", err, CodeAnswerTooLarge)
+	}
+	var domainErr *DomainError
+	if !errors.As(err, &domainErr) || domainErr.Field != "answer.text" || !strings.Contains(domainErr.Message, "too large") {
+		t.Fatalf("validateAnswer() error = %+v", domainErr)
+	}
+}
+
 func TestSQLiteAnswerReplayAndConflicts(t *testing.T) {
 	store := openTestSQLiteStore(t)
 	agent := groundedAgent()

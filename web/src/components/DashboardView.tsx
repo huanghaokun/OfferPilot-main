@@ -1,8 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { TrendingUp, Target, Award, Zap } from 'lucide-react';
+import { TrendingUp, Target, Award, BookX, CheckCircle2, Loader2, RotateCcw } from 'lucide-react';
 import { RadarChart } from './RadarChart';
+import { assessmentClient } from '@/lib/assessment-client';
+import type { AssessmentInsights } from '@/types/assessment';
+
+const ASSESSMENT_CLIENT_KEY = 'offerpilot.assessment.client-session.v1';
 
 const DIMENSION_LABELS: Record<string, string> = {
   architecture: '架构设计',
@@ -25,27 +29,63 @@ interface DashboardData {
 
 export function DashboardView() {
   const [data, setData] = useState<DashboardData | null>(null);
+  const [assessmentInsights, setAssessmentInsights] = useState<AssessmentInsights | null>(null);
+  const [reviewAnswers, setReviewAnswers] = useState<Record<string, string>>({});
+  const [reviewing, setReviewing] = useState('');
+  const [reviewError, setReviewError] = useState('');
 
   useEffect(() => {
     fetch('/api/diagnosis').then((r) => r.json()).then(setData);
+    const clientSessionId = window.localStorage.getItem(ASSESSMENT_CLIENT_KEY);
+    if (clientSessionId) assessmentClient.insights(clientSessionId).then(setAssessmentInsights).catch(() => {});
   }, []);
 
-  const DIMENSIONS = data
-    ? data.dimensionScores.map((d) => ({
+  async function reviewMistake(assessmentId: string, questionId: string) {
+    const key = `${assessmentId}:${questionId}`;
+    const text = reviewAnswers[key]?.trim();
+    if (!text || reviewing) return;
+    setReviewing(key);
+    setReviewError('');
+    try {
+      await assessmentClient.review({
+        assessmentId, questionId, text,
+        clientReviewId: crypto.randomUUID(),
+      });
+      const clientSessionId = window.localStorage.getItem(ASSESSMENT_CLIENT_KEY);
+      if (clientSessionId) setAssessmentInsights(await assessmentClient.insights(clientSessionId));
+      setReviewAnswers((current) => ({ ...current, [key]: '' }));
+    } catch (error) {
+      setReviewError((error as Error).message);
+    } finally {
+      setReviewing('');
+    }
+  }
+
+  const combinedScores = Object.keys(DIMENSION_LABELS).map((dimension) => {
+    const diagnosis = data?.dimensionScores.find((item) => item.dimension === dimension);
+    const assessment = assessmentInsights?.dimensionScores.find((item) => item.dimension === dimension);
+    const count = (diagnosis?.count ?? 0) + (assessment?.count ?? 0);
+    const weighted = (diagnosis?.score ?? 0) * (diagnosis?.count ?? 0) + (assessment?.score ?? 0) * (assessment?.count ?? 0);
+    return { dimension, score: count > 0 ? Math.round(weighted / count) : 0, count };
+  });
+
+  const DIMENSIONS = combinedScores
+    .map((d) => ({
         label: DIMENSION_LABELS[d.dimension] ?? d.dimension,
         value: d.score || 0,
         max: 10,
-      }))
-    : Object.values(DIMENSION_LABELS).map((label) => ({ label, value: 0, max: 10 }));
+      }));
 
-  const totalAnswered = data?.totalAnswered ?? 0;
-  const avgScore = data?.avgScore ?? 0;
-  const weakCount = data?.weakDimensions.length ?? 0;
-
+  const diagnosisAnswered = data?.totalAnswered ?? 0;
+  const assessmentAnswered = assessmentInsights?.totalAnswered ?? 0;
+  const totalAnswered = diagnosisAnswered + assessmentAnswered;
+  const avgScore = totalAnswered > 0
+    ? Math.round(((data?.avgScore ?? 0) * diagnosisAnswered + (assessmentInsights?.averageScore ?? 0) * assessmentAnswered) / totalAnswered)
+    : 0;
   const STATS = [
     { label: '平均分', value: String(avgScore), suffix: '/10', icon: Target, color: 'text-accent' },
     { label: '已诊断', value: String(totalAnswered), suffix: '题', icon: Award, color: 'text-emerald-500' },
-    { label: '薄弱项', value: String(weakCount), suffix: '个', icon: Zap, color: 'text-amber-500' },
+    { label: '待复习错题', value: String(assessmentInsights?.mistakeCount ?? 0), suffix: '题', icon: BookX, color: 'text-amber-500' },
     { label: '总分', value: String(DIMENSIONS.reduce((s, d) => s + d.value, 0)), suffix: '/70', icon: TrendingUp, color: 'text-violet-500' },
   ];
 
@@ -80,7 +120,7 @@ export function DashboardView() {
           {/* Radar chart card */}
           <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-card">
             <h3 className="text-sm font-semibold text-primary mb-1">能力雷达图</h3>
-            <p className="text-xs text-slate-400 mb-4">7 维度面试能力评估</p>
+            <p className="text-xs text-slate-400 mb-4">综合面试诊断与每日知识测验</p>
             <div className="flex justify-center">
               <RadarChart dimensions={DIMENSIONS} size={320} />
             </div>
@@ -183,6 +223,67 @@ export function DashboardView() {
           </div>
         )}
 
+        {/* Assessment mistake book */}
+        {assessmentInsights && (
+          <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-card">
+            <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h3 className="flex items-center gap-2 text-sm font-semibold text-primary"><BookX size={16} className="text-amber-500" />知识测验错题集</h3>
+                <p className="mt-1 text-xs text-slate-400">低于 60 分或存在事实错误的题目自动收录；重新作答后同步更新能力雷达。</p>
+              </div>
+              <div className="flex gap-2 text-xs">
+                <span className="rounded-full bg-amber-50 px-3 py-1 text-amber-700">待复习 {assessmentInsights.mistakeCount}</span>
+                <span className="rounded-full bg-emerald-50 px-3 py-1 text-emerald-700">已掌握 {assessmentInsights.masteredCount}</span>
+              </div>
+            </div>
+            <div className="space-y-3">
+              {assessmentInsights.mistakes.length === 0 && (
+                <div className="rounded-xl border border-emerald-100 bg-emerald-50/40 px-4 py-6 text-center text-sm text-emerald-700">
+                  暂无错题，继续保持。完成知识测验后，低分题会自动出现在这里。
+                </div>
+              )}
+              {assessmentInsights.mistakes.map((mistake) => {
+                const key = `${mistake.assessmentId}:${mistake.questionId}`;
+                return (
+                  <details key={key} className={`rounded-xl border ${mistake.mastered ? 'border-emerald-100 bg-emerald-50/30' : 'border-amber-100 bg-amber-50/30'}`}>
+                    <summary className="flex cursor-pointer list-none items-start gap-3 px-4 py-3">
+                      {mistake.mastered ? <CheckCircle2 size={17} className="mt-0.5 shrink-0 text-emerald-500" /> : <BookX size={17} className="mt-0.5 shrink-0 text-amber-500" />}
+                      <span className="min-w-0 flex-1 text-sm font-medium leading-6 text-slate-700">{mistake.question.text}</span>
+                      <span className={`shrink-0 text-xs font-bold ${mistake.mastered ? 'text-emerald-600' : 'text-amber-600'}`}>{mistake.latestEvaluation.score}/100</span>
+                    </summary>
+                    <div className="space-y-4 border-t border-slate-100 px-4 py-4">
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <ReviewBlock title="原回答" text={mistake.originalAnswer} />
+                        <ReviewBlock title="需要补强" text={[...mistake.latestEvaluation.gaps, ...mistake.latestEvaluation.factualErrors].join('；') || '暂无'} />
+                      </div>
+                      <ReviewBlock title="参考回答" text={mistake.latestEvaluation.referenceAnswer} accent />
+                      <textarea
+                        value={reviewAnswers[key] ?? ''}
+                        onChange={(event) => setReviewAnswers((current) => ({ ...current, [key]: event.target.value }))}
+                        rows={5}
+                        maxLength={20000}
+                        placeholder="根据反馈重新组织答案……"
+                        className="w-full resize-y rounded-xl border border-slate-200 bg-white p-3 text-sm leading-6 outline-none focus:border-accent focus:ring-2 focus:ring-accent/10"
+                      />
+                      <div className="flex items-center justify-between gap-3">
+                        <span className="text-xs text-slate-400">{mistake.knowledgePoint.topicName} · 已复习 {mistake.reviewCount} 次</span>
+                        <button
+                          onClick={() => void reviewMistake(mistake.assessmentId, mistake.questionId)}
+                          disabled={reviewing === key || !(reviewAnswers[key] ?? '').trim()}
+                          className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white disabled:opacity-50"
+                        >
+                          {reviewing === key ? <Loader2 size={14} className="animate-spin" /> : <RotateCcw size={14} />}重新评估
+                        </button>
+                      </div>
+                    </div>
+                  </details>
+                );
+              })}
+            </div>
+            {reviewError && <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-600">{reviewError}</p>}
+          </div>
+        )}
+
         {/* Recent history */}
         {data && data.recent.length > 0 && (
           <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-card">
@@ -205,6 +306,15 @@ export function DashboardView() {
           </div>
         )}
       </div>
+    </div>
+  );
+}
+
+function ReviewBlock({ title, text, accent = false }: { title: string; text: string; accent?: boolean }) {
+  return (
+    <div className={`rounded-xl p-3 ${accent ? 'border border-emerald-100 bg-emerald-50/60' : 'bg-white/80'}`}>
+      <div className="mb-1 text-xs font-semibold text-slate-500">{title}</div>
+      <p className="whitespace-pre-wrap text-xs leading-6 text-slate-700">{text}</p>
     </div>
   );
 }

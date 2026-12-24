@@ -1,0 +1,10 @@
+[
+  {
+    "name": "Zero2Agent - 什么是 Agent",
+    "url": "https://onefly.top/zero2Agent/learn-agent-basic/01-what-is-an-agent/index.html",
+    "tags": ["agent", "interview", "learning"],
+    "enabled": true,
+    "sync_interval_minutes": 1440
+  }
+]
+

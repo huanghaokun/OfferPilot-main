@@ -11,11 +11,15 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 
 	"offerpilot/backend/internal/executiontrace"
 )
 
-const maxKnowledgeEvidencePerQuestion = 5
+const (
+	maxKnowledgeEvidencePerQuestion = 5
+	MaxAnswerTextCharacters         = 20_000
+)
 
 type Service struct {
 	agent              Agent
@@ -1457,6 +1461,13 @@ func validateAnswer(request AnswerRequest) error {
 	}
 	if strings.TrimSpace(request.Answer.Text) == "" {
 		return validation("answer.text", "is required")
+	}
+	if utf8.RuneCountInString(request.Answer.Text) > MaxAnswerTextCharacters {
+		return &DomainError{
+			Code:    CodeAnswerTooLarge,
+			Field:   "answer.text",
+			Message: fmt.Sprintf("answer is too large; maximum is %d characters", MaxAnswerTextCharacters),
+		}
 	}
 	if request.Answer.InputMode != InputModeText && request.Answer.InputMode != InputModeVoice {
 		return validation("answer.inputMode", "must be text or voice")

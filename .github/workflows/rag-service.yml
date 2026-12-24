@@ -1,0 +1,29 @@
+name: Continuous RAG
+
+on:
+  push:
+    paths:
+      - "rag-service/**"
+      - ".github/workflows/rag-service.yml"
+  pull_request:
+    paths:
+      - "rag-service/**"
+      - ".github/workflows/rag-service.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: rag-service
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: rag-service/pyproject.toml
+      - run: python -m pip install -e ".[dev]"
+      - run: python -m compileall -q src
+      - run: python -m pytest
+

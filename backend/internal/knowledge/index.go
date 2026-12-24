@@ -19,6 +19,7 @@ const defaultExcerptRunes = 520
 
 var (
 	questionHeading = regexp.MustCompile(`(?m)^#{2,6}[ \t]+Q[ \t]*[：:][ \t]*(.+?)[ \t]*\r?$`)
+	majorHeading    = regexp.MustCompile(`(?m)^#{1,2}[ \t]+[^#\r\n]`)
 	titleHeading    = regexp.MustCompile(`(?m)^#[ \t]+([^#\r\n].*?)[ \t]*\r?$`)
 	frontTitle      = regexp.MustCompile(`(?m)^title:[ \t]*["']?(.+?)["']?[ \t]*\r?$`)
 	markdownLink    = regexp.MustCompile(`!?\[([^]]*)\]\([^)]*\)`)
@@ -35,6 +36,9 @@ type Entry struct {
 	Score    float64 `json:"score"`
 
 	body string
+	// markdown retains the complete source block for learning views. Public
+	// search results continue to expose only the bounded Excerpt field.
+	markdown string
 }
 
 type document struct {

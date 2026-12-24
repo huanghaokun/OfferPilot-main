@@ -1,0 +1,32 @@
+services:
+  rag-api:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      RAG_DATABASE_PATH: /data/continuous-rag.db
+      RAG_EMBEDDING_PROVIDER: ${RAG_EMBEDDING_PROVIDER:-local-transformers}
+      RAG_EMBEDDING_BASE_URL: ${RAG_EMBEDDING_BASE_URL:-https://api.openai.com/v1}
+      RAG_EMBEDDING_MODEL: ${RAG_EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
+      RAG_EMBEDDING_DEVICE: ${RAG_EMBEDDING_DEVICE:-cpu}
+      RAG_EMBEDDING_BATCH_SIZE: ${RAG_EMBEDDING_BATCH_SIZE:-16}
+      RAG_EMBEDDING_QUERY_PREFIX: ${RAG_EMBEDDING_QUERY_PREFIX:-为这个句子生成表示以用于检索相关文章：}
+      RAG_BROWSER_FALLBACK_DOMAINS: ${RAG_BROWSER_FALLBACK_DOMAINS:-www.nowcoder.com}
+      RAG_BROWSER_CHANNEL: ${RAG_BROWSER_CHANNEL:-}
+      RAG_EMBEDDING_API_KEY: ${RAG_EMBEDDING_API_KEY:-}
+      RAG_LLM_BASE_URL: ${RAG_LLM_BASE_URL:-https://api.deepseek.com}
+      RAG_LLM_MODEL: ${RAG_LLM_MODEL:-deepseek-chat}
+      RAG_LLM_API_KEY: ${RAG_LLM_API_KEY:-}
+    volumes:
+      - rag-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+volumes:
+  rag-data:
+

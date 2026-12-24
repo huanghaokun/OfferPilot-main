@@ -137,6 +137,47 @@ func TestChatJSONFallsBackOnceWhenSchemaIsUnsupported(t *testing.T) {
 	}
 }
 
+func TestChatJSONDeepSeekAutoUsesJSONObjectWithoutSchemaProbe(t *testing.T) {
+	t.Parallel()
+
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(response http.ResponseWriter, request *http.Request) {
+		defer request.Body.Close()
+		var payload struct {
+			ResponseFormat map[string]any `json:"response_format"`
+			Messages       []Message      `json:"messages"`
+		}
+		if err := json.NewDecoder(request.Body).Decode(&payload); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		calls.Add(1)
+		if payload.ResponseFormat["type"] != ResponseFormatJSONObject {
+			t.Errorf("response format = %v, want %s", payload.ResponseFormat["type"], ResponseFormatJSONObject)
+		}
+		if len(payload.Messages) == 0 || !strings.Contains(payload.Messages[len(payload.Messages)-1].Content, `"additionalProperties":false`) {
+			t.Errorf("json_object prompt does not contain strict schema: %#v", payload.Messages)
+		}
+		response.Header().Set("Content-Type", "application/json")
+		_, _ = response.Write([]byte(`{"choices":[{"message":{"content":"{\"answer\":\"direct\",\"score\":5,\"notes\":[]}"}}]}`))
+	}))
+	defer server.Close()
+
+	client, err := NewWithHTTPClient(Config{
+		Provider: ProviderDeepSeek, APIKey: "test-key", BaseURL: server.URL,
+		Model: "deepseek-test", Timeout: time.Second, MaxRetries: 0,
+	}, server.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var answer structuredAnswer
+	if err := client.ChatJSON(context.Background(), []Message{{Role: RoleUser, Content: "answer"}}, &answer); err != nil {
+		t.Fatalf("ChatJSON: %v", err)
+	}
+	if answer.Answer != "direct" || calls.Load() != 1 {
+		t.Fatalf("answer=%#v calls=%d, want one physical request", answer, calls.Load())
+	}
+}
+
 func TestChatJSONRepairsInvalidCompatibilityResponse(t *testing.T) {
 	t.Parallel()
 

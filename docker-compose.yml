@@ -1,10 +1,40 @@
 services:
+  rag-service:
+    build:
+      context: ./rag-service
+      dockerfile: Dockerfile
+    ports:
+      - "${OFFERPILOT_RAG_BIND:-127.0.0.1}:${OFFERPILOT_RAG_PORT:-8080}:8080"
+    environment:
+      - RAG_DATABASE_PATH=/data/continuous-rag.db
+      - RAG_EMBEDDING_PROVIDER=${RAG_EMBEDDING_PROVIDER:-hashing}
+      - RAG_EMBEDDING_BASE_URL=${RAG_EMBEDDING_BASE_URL:-https://api.openai.com/v1}
+      - RAG_EMBEDDING_MODEL=${RAG_EMBEDDING_MODEL:-BAAI/bge-small-zh-v1.5}
+      - RAG_EMBEDDING_DEVICE=${RAG_EMBEDDING_DEVICE:-cpu}
+      - RAG_EMBEDDING_API_KEY=${RAG_EMBEDDING_API_KEY:-}
+      - RAG_LLM_BASE_URL=${RAG_LLM_BASE_URL:-https://api.deepseek.com}
+      - RAG_LLM_MODEL=${RAG_LLM_MODEL:-deepseek-chat}
+      - RAG_LLM_API_KEY=${RAG_LLM_API_KEY:-}
+    volumes:
+      - rag-data:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health/ready', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    restart: unless-stopped
+
   api:
     build: .
     ports:
       - "${OFFERPILOT_API_BIND:-127.0.0.1}:${OFFERPILOT_API_PORT:-3001}:3001"
     environment:
       - PORT=3001
+      - OFFERPILOT_RAG_URL=${OFFERPILOT_RAG_URL:-http://rag-service:8080}
+      - OFFERPILOT_RAG_TIMEOUT=${OFFERPILOT_RAG_TIMEOUT:-3s}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      - OTEL_SERVICE_NAME=${OTEL_SERVICE_NAME:-offerpilot-api}
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - OPENAI_BASE_URL=${OPENAI_BASE_URL}
@@ -12,12 +42,6 @@ services:
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
       - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL}
       - DEEPSEEK_MODEL=${DEEPSEEK_MODEL}
-      - MIMO_API_KEY=${MIMO_API_KEY}
-      - MIMO_BASE_URL=${MIMO_BASE_URL}
-      - MIMO_ASR_MODEL=${MIMO_ASR_MODEL}
-      - MIMO_TTS_MODEL=${MIMO_TTS_MODEL}
-      - MIMO_TTS_VOICE=${MIMO_TTS_VOICE:-mimo_default}
-      - MIMO_ASR_LANGUAGE=${MIMO_ASR_LANGUAGE:-auto}
       - OFFERPILOT_API_KEY=${OFFERPILOT_API_KEY}
       - OFFERPILOT_REQUIRE_AUTH=true
       - OFFERPILOT_ALLOWED_ORIGINS=${OFFERPILOT_ALLOWED_ORIGINS:-http://localhost:3000}
@@ -26,17 +50,6 @@ services:
       - OFFERPILOT_MATCHER_TIMEOUT=${OFFERPILOT_MATCHER_TIMEOUT:-90s}
       - OFFERPILOT_RESUME_DIAGNOSTICIAN_TIMEOUT=${OFFERPILOT_RESUME_DIAGNOSTICIAN_TIMEOUT:-120s}
       - OFFERPILOT_MAX_RESUME_DIAGNOSIS_BODY_BYTES=${OFFERPILOT_MAX_RESUME_DIAGNOSIS_BODY_BYTES:-12582912}
-      - OFFERPILOT_CRAWLER_REQUEST_TIMEOUT=${OFFERPILOT_CRAWLER_REQUEST_TIMEOUT:-10s}
-      - OFFERPILOT_CRAWLER_MAX_RESPONSE_BYTES=${OFFERPILOT_CRAWLER_MAX_RESPONSE_BYTES:-2097152}
-      - OFFERPILOT_CRAWLER_MAX_REDIRECTS=${OFFERPILOT_CRAWLER_MAX_REDIRECTS:-3}
-      - OFFERPILOT_CRAWLER_FALLBACK_MAX_ITERATIONS=${OFFERPILOT_CRAWLER_FALLBACK_MAX_ITERATIONS:-4}
-      - OFFERPILOT_CRAWLER_FALLBACK_TIMEOUT=${OFFERPILOT_CRAWLER_FALLBACK_TIMEOUT:-90s}
-      - OFFERPILOT_CRAWLER_DECISION_TIMEOUT=${OFFERPILOT_CRAWLER_DECISION_TIMEOUT:-60s}
-      - OFFERPILOT_ALLOW_TUN_FAKE_IP=${OFFERPILOT_ALLOW_TUN_FAKE_IP:-false}
-      - OFFERPILOT_QUESTION_SOURCES_FILE=/app/question-sources.json
-      - OFFERPILOT_QUESTION_SYNC_INTERVAL=${OFFERPILOT_QUESTION_SYNC_INTERVAL:-}
-      - OFFERPILOT_QUESTION_SYNC_TIMEOUT=${OFFERPILOT_QUESTION_SYNC_TIMEOUT:-10m}
-      - OFFERPILOT_QUESTION_EXTRACTOR_TIMEOUT=${OFFERPILOT_QUESTION_EXTRACTOR_TIMEOUT:-90s}
       - OFFERPILOT_CONFIG_PATH=/app/config/.env
       - DB_PATH=/app/data/offerpilot.db
       - KNOWLEDGE_DIR=/app/knowledge
@@ -44,7 +57,9 @@ services:
     volumes:
       - app-data:/app/data
       - app-config:/app/config:ro
-      - question-bank:/app/knowledge/_generated
+    depends_on:
+      rag-service:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "curl --fail --silent http://127.0.0.1:3001/health/ready >/dev/null"]
       interval: 30s
@@ -68,17 +83,9 @@ services:
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - OPENAI_BASE_URL=${OPENAI_BASE_URL}
       - OPENAI_MODEL=${OPENAI_MODEL}
-      - OPENAI_TTS_MODEL=${OPENAI_TTS_MODEL}
-      - OPENAI_ASR_MODEL=${OPENAI_ASR_MODEL}
       - DEEPSEEK_API_KEY=${DEEPSEEK_API_KEY}
       - DEEPSEEK_BASE_URL=${DEEPSEEK_BASE_URL}
       - DEEPSEEK_MODEL=${DEEPSEEK_MODEL}
-      - MIMO_API_KEY=${MIMO_API_KEY}
-      - MIMO_BASE_URL=${MIMO_BASE_URL}
-      - MIMO_ASR_MODEL=${MIMO_ASR_MODEL}
-      - MIMO_TTS_MODEL=${MIMO_TTS_MODEL}
-      - MIMO_TTS_VOICE=${MIMO_TTS_VOICE:-mimo_default}
-      - MIMO_ASR_LANGUAGE=${MIMO_ASR_LANGUAGE:-auto}
       - OFFERPILOT_PROJECT_ROOT=/app
       - OFFERPILOT_CONFIG_PATH=/app/config/.env
       - OFFERPILOT_ENABLE_CONFIG_API=${OFFERPILOT_ENABLE_CONFIG_API:-false}
@@ -99,4 +106,4 @@ services:
 volumes:
   app-data:
   app-config:
-  question-bank:
+  rag-data:

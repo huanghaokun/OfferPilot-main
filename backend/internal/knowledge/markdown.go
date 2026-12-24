@@ -27,7 +27,11 @@ func parseMarkdown(source, markdown string) []Entry {
 		if idx+1 < len(matches) {
 			bodyEnd = matches[idx+1][0]
 		}
-		body := strings.TrimSpace(markdown[bodyStart:bodyEnd])
+		bodySlice := markdown[bodyStart:bodyEnd]
+		if nextSection := majorHeading.FindStringIndex(bodySlice); nextSection != nil {
+			bodySlice = bodySlice[:nextSection[0]]
+		}
+		body := trimQuestionMarkdown(bodySlice)
 		plain := plainText(body)
 		ordinalKey := strings.ToLower(question)
 		ordinal := ordinals[ordinalKey]
@@ -39,9 +43,34 @@ func parseMarkdown(source, markdown string) []Entry {
 			Question: question,
 			Excerpt:  truncateRunes(plain, defaultExcerptRunes),
 			body:     plain,
+			markdown: body,
 		})
 	}
 	return entries
+}
+
+func trimQuestionMarkdown(value string) string {
+	lines := strings.Split(strings.ReplaceAll(value, "\r\n", "\n"), "\n")
+	for len(lines) > 0 && strings.TrimSpace(lines[len(lines)-1]) == "" {
+		lines = lines[:len(lines)-1]
+	}
+	if len(lines) > 0 && isThematicBreak(lines[len(lines)-1]) {
+		lines = lines[:len(lines)-1]
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+func isThematicBreak(line string) bool {
+	value := strings.ReplaceAll(strings.TrimSpace(line), " ", "")
+	if len(value) < 3 {
+		return false
+	}
+	for _, marker := range []string{"-", "*", "_"} {
+		if strings.Trim(value, marker) == "" {
+			return true
+		}
+	}
+	return false
 }
 
 func markdownTitle(source, markdown string) string {

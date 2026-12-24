@@ -12,6 +12,10 @@ const (
 	ProviderOpenAI   = "openai"
 	ProviderDeepSeek = "deepseek"
 
+	ResponseFormatAuto       = "auto"
+	ResponseFormatJSONSchema = "json_schema"
+	ResponseFormatJSONObject = "json_object"
+
 	defaultProvider        = ProviderOpenAI
 	defaultBaseURL         = "https://api.openai.com/v1"
 	defaultModel           = "gpt-4o-mini"
@@ -30,7 +34,12 @@ type Config struct {
 	RetryBaseWait time.Duration
 	MaxTokens     int
 	Temperature   *float64
-	MetricsSink   func(CallMetrics)
+	// ResponseFormatMode controls the provider-side structured-output contract.
+	// Auto uses json_object for DeepSeek and json_schema for providers that
+	// support strict schemas. Local decoding and domain validation remain strict
+	// in both modes.
+	ResponseFormatMode string
+	MetricsSink        func(CallMetrics)
 }
 
 func ConfigFromEnv() Config {
@@ -52,6 +61,10 @@ func ConfigFromEnv() Config {
 		MaxRetries:    intEnv("OPENAI_MAX_RETRIES", 2),
 		RetryBaseWait: durationEnv("OPENAI_RETRY_BASE_WAIT", 250*time.Millisecond),
 		MaxTokens:     intEnv("OPENAI_MAX_TOKENS", 4096),
+		ResponseFormatMode: strings.ToLower(envOr(
+			"OFFERPILOT_STRUCTURED_OUTPUT_MODE",
+			ResponseFormatAuto,
+		)),
 	}
 }
 
@@ -87,7 +100,26 @@ func (c Config) normalized() (Config, error) {
 	if c.MaxTokens <= 0 {
 		c.MaxTokens = 4096
 	}
+	c.ResponseFormatMode = strings.ToLower(strings.TrimSpace(c.ResponseFormatMode))
+	if c.ResponseFormatMode == "" {
+		c.ResponseFormatMode = ResponseFormatAuto
+	}
+	switch c.ResponseFormatMode {
+	case ResponseFormatAuto, ResponseFormatJSONSchema, ResponseFormatJSONObject:
+	default:
+		return Config{}, errors.New("llm: OFFERPILOT_STRUCTURED_OUTPUT_MODE must be auto, json_schema or json_object")
+	}
 	return c, nil
+}
+
+func (c Config) resolvedResponseFormatMode() string {
+	if c.ResponseFormatMode != ResponseFormatAuto {
+		return c.ResponseFormatMode
+	}
+	if c.Provider == ProviderDeepSeek {
+		return ResponseFormatJSONObject
+	}
+	return ResponseFormatJSONSchema
 }
 
 func (c Config) APIKeyEnvironmentName() string {
