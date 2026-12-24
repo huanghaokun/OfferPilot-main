@@ -1,3 +1,4 @@
+[![CI](https://github.com/huanghaokun/OfferPilot-main/actions/workflows/ci.yml/badge.svg)](https://github.com/huanghaokun/OfferPilot-main/actions/workflows/ci.yml)
 <div align="center">
 
 # OfferPilot
