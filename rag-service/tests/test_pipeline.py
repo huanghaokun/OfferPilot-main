@@ -134,7 +134,9 @@ async def test_synced_source_becomes_a_stable_assessment_catalog(tmp_path: Path)
     assert topics[0].tags == ["agent", "architecture"]
     assert first == replay
     assert first.id != next_day.id
-    assert first.evidenceRefs[0].id == first.id
+    assert first.id.startswith("kp_")
+    assert first.evidenceRefs[0].id.startswith("evidence_")
+    assert first.evidenceRefs[0].sourceId == source.id
     assert first.source == "https://example.com/agent"
     assert "文档版本 1" in first.learningContent
 

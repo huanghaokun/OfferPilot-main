@@ -80,10 +80,10 @@ describe('interview streaming client', () => {
       answer: { text: 'answer', inputMode: 'text' },
     });
 
-    await expect(request).rejects.toMatchObject<Partial<InterviewRequestError>>({
+    await expect(request).rejects.toMatchObject({
       code: 'service_unavailable',
       retryable: true,
       status: 503,
-    });
+    } satisfies Partial<InterviewRequestError>);
   });
 });
